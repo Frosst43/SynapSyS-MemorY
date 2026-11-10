@@ -106,12 +106,78 @@ access to the sandbox. A successful run emits a JSON summary with
 record, one broker read, revocation, and cleanup. It exits nonzero if the
 verification fails.
 
+## Broker user service
+
+The [example systemd user unit](../examples/systemd/synapsys-memory-broker.service)
+uses `~/.local/state/synapsys-memory/memory.sqlite3` for persistent data.
+Its sockets are in `$XDG_RUNTIME_DIR/synapsys-memory-broker/`, which systemd
+recreates on restart. Clients receive the data socket and their own
+project-scoped token. Keep the admin socket and key in the trusted
+controller. [systemd runtime directory cleanup](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#RuntimeDirectoryPreserve=)
+
+The unit reads the admin key from a private file under the user manager's
+configuration directory. The CLI option `--admin-key-file` takes precedence
+over `SYMEM_ADMIN_KEY` and rejects an unsafe or invalid file. The environment
+variable remains supported for manual commands. To provision a fresh key,
+run the following once. Exclusive creation preserves an existing key file.
+
+```bash
+(
+  umask 077
+  symem_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/synapsys-memory"
+  mkdir -p -- "$symem_config_dir"
+  python3 - "$symem_config_dir/broker-admin.key" <<'PY'
+from pathlib import Path
+import secrets
+import sys
+
+with Path(sys.argv[1]).open("x", encoding="ascii") as key_file:
+    key_file.write(secrets.token_urlsafe(48) + "\n")
+PY
+)
+```
+
+Place the example unit in the user manager's `systemd/user/` configuration
+directory, normally `~/.config/systemd/user/`. Set the executable at the
+start of `ExecStart` to the absolute path of the existing broker executable
+when it lives in the repository's `.venv`. Confirm the SQLite directory and
+file permissions above, and stop any other broker using that database before
+starting the unit.
+
+```bash
+systemctl --user daemon-reload
+systemctl --user start synapsys-memory-broker.service
+```
+
+After the admin socket appears, check the service from the checkout root.
+
+```bash
+.venv/bin/synapsys-memory-broker \
+  --admin-key-file "${XDG_CONFIG_HOME:-$HOME/.config}/synapsys-memory/broker-admin.key" \
+  --admin-socket "$XDG_RUNTIME_DIR/synapsys-memory-broker/admin.sock" \
+  sessions
+```
+
+Stop the unit with `systemctl --user stop synapsys-memory-broker.service`.
+SQLite persists across stops. A restarted broker requires fresh client grants.
+Use `systemctl --user enable synapsys-memory-broker.service` to start it with
+future user sessions when automatic startup is desired.
+
+On Kubuntu, the example passed unit syntax verification and a transient test
+with a disposable database and key. The CLI authenticated from the key file,
+the service had no admin key in its arguments or environment, and a
+`SIGKILL` triggered one restart. The broker recovered the committed record by
+ID and FTS5, recreated both sockets, and rejected the previous token. A
+normal stop removed the runtime directory and left the temporary SQLite file
+intact until test cleanup.
+
 ## Remaining v1 acceptance
 
 **V1 stable is BLOCKED.**
 
-- Validate the supported broker service with its deployment paths, credential
-  provisioning, and operator procedures for startup, shutdown, and recovery.
+- Validate installation and daily operation of the broker unit with the
+  intended deployment paths and operator credential. The transient test
+  covers supervised recovery with disposable data.
 - Exercise explicit owner approval and denial when switching projects with
   the deployed controller, including revocation and sandbox shutdown.
 - Verify the deployment's OS identities and permissions for the data socket,

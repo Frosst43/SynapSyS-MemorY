@@ -54,6 +54,9 @@ privada temporal fuera del repositorio. Un requisito ausente se informa como
 BLOCKED, nunca como PASS. Aunque los componentes pasen, muestra los gates
 manuales pendientes y no certifica una version estable.
 
+La rama experimental incluye una unidad de usuario para systemd y pruebas
+de recuperacion y lectura MCP. [Pilotos, despliegue y pendientes de v1](docs/PERSISTENCE_PILOT.md)
+
 ## Seguridad y limites de uso
 
 Usa un controlador de confianza, credenciales privadas y separacion OS del
