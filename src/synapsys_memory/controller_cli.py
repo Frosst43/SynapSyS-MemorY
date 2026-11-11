@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import replace
+import json
 import os
 from pathlib import Path
 import secrets
@@ -18,6 +19,9 @@ from typing import TextIO
 from .broker import admin_request
 from .broker_cli import read_admin_key_file
 from .managed_session import ExclusiveSessionController, ManagedSandbox, SessionGrant
+from .opencode_runtime import (
+    PILOT_BINARY, configuration, native_binary, private_write, repository_runtime, runtime_arguments,
+)
 from .policy import ConnectorPolicy
 from .sandbox import (
     MemoryBinding, ProjectSandbox, SandboxError, _check_memory_session, _trusted_bwrap,
@@ -78,7 +82,14 @@ def _prompt(reader: TextIO, writer: TextIO, text: str, active: ManagedSandbox | 
 
 
 def run_terminal(
-    policy: Path, program: list[str], *, space: str, rights: str, reader: TextIO, writer: TextIO,
+    policy: Path,
+    program: list[str],
+    *,
+    space: str,
+    rights: str,
+    reader: TextIO,
+    writer: TextIO,
+    opencode: Path | None = None,
 ) -> None:
     space = _scope(space, "space")
     rights = ",".join(sorted(ConnectorPolicy.from_values(CLIENT, rights).rights))
@@ -103,15 +114,32 @@ def run_terminal(
         (home / ".local/share/synapsys-memory").resolve(),
     )
 
-    def launch(grant: SessionGrant) -> ManagedSandbox:
-        spec = grant.private
-        _check_memory_session(spec)
-        return ManagedSandbox.start(build_command(spec, program, bwrap=bwrap), output=subprocess.DEVNULL)
+    if opencode is not None:
+        binary = native_binary(opencode)
+        venv, source = repository_runtime()
+        if any(path.is_relative_to(mount) or mount.is_relative_to(path)
+               for path in protected for mount in (venv, source)):
+            raise SandboxError("El runtime de OpenCode se solapa con una ruta privada del controlador")
+        protected += (binary, venv, source)
 
     controller = ExclusiveSessionController()
     active = None
     with tempfile.TemporaryDirectory(prefix="symem-controller-", dir=runtime) as temporary:
         token_dir = Path(temporary)
+        managed_config = token_dir / "opencode.json"
+        if opencode is not None:
+            private_write(managed_config, json.dumps(configuration(str(venv / "bin/python"))))
+
+        def launch(grant: SessionGrant) -> ManagedSandbox:
+            spec = grant.private
+            _check_memory_session(spec)
+            argv = build_command(spec, program, bwrap=bwrap)
+            if opencode is not None:
+                argv = runtime_arguments(argv, config=managed_config, binary=binary, venv=venv, source=source)
+                split = argv.index("--")
+                argv[split:split] = ["--setenv", "OPENCODE_DISABLE_MODELS_FETCH", "1"]
+            return ManagedSandbox.start(argv, output=subprocess.DEVNULL)
+
         try:
             while True:
                 if active is not None and active.process.poll() is not None:
@@ -166,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy", type=Path, required=True, help="Política privada de workspaces")
     parser.add_argument("--space", required=True, help="Espacio de memoria autorizado")
     parser.add_argument("--rights", default="read", help="Permisos del broker separados por coma (por defecto read)")
+    parser.add_argument("--opencode", type=Path, help=f"Monta OpenCode V2 en {PILOT_BINARY}")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- programa [argumentos]")
     args = parser.parse_args(argv)
     program = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -178,7 +207,10 @@ def main(argv: list[str] | None = None) -> int:
     previous = signal.signal(signal.SIGTERM, interrupt)
     try:
         with open("/dev/tty", encoding="utf-8") as reader, open("/dev/tty", "w", encoding="utf-8") as writer:
-            run_terminal(args.policy, program, space=args.space, rights=args.rights, reader=reader, writer=writer)
+            run_terminal(
+                args.policy, program, space=args.space, rights=args.rights,
+                reader=reader, writer=writer, opencode=args.opencode,
+            )
         return 0
     except KeyboardInterrupt:
         return 130

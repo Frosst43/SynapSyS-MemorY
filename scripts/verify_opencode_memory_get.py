@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,11 +17,13 @@ from urllib.request import urlopen
 
 from synapsys_memory.broker import BrokerClient, BrokerDaemon, admin_request
 from synapsys_memory.managed_session import ManagedSandbox
+from synapsys_memory.opencode_runtime import (
+    PILOT_BINARY, SERVER_NAME, configuration, native_binary, private_write, repository_runtime, runtime_arguments,
+)
 from synapsys_memory.sandbox import _check_memory_session, _trusted_bwrap, build_command, load_policy
 from synapsys_memory.store import MemoryStore
 
 from diagnose_opencode_config import redact
-from probe_opencode_mcp import PILOT_BINARY, SERVER_NAME, configuration, native_binary, private_write, runtime_arguments
 from verify_persistent_memory import SPACE, assert_forbidden
 
 OPENCODE_VERSION = "2.2.5"
@@ -34,7 +35,7 @@ RESULT_PREFIX = "SYMEM_OPENCODE_RESULT "
 
 PROBE = """
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { ID } from "@opencode/schema/event"
 import { ConfigMCP } from "@opencode/schema/config/mcp"
@@ -98,18 +99,29 @@ const probe = Effect.gen(function* () {
   const memory = (reply.structured as { result?: {
     id: string; body: string; space: string; project: string; revision: number
   } })?.result
-  if (!memory || memory.id !== input.id || memory.space !== input.space || memory.project !== input.project ||
-      memory.revision !== input.revision || typeof memory.body !== "string" ||
-      createHash("sha256").update(memory.body).digest("hex") !== input.bodySha256)
+  const absent = input.expectAbsent === true
+  if (absent && memory !== null)
+    throw new Error("memory_get exposed a record from another project")
+  if (!absent && (!memory || memory.id !== input.id || memory.space !== input.space ||
+      memory.project !== input.project || memory.revision !== input.revision || typeof memory.body !== "string" ||
+      createHash("sha256").update(memory.body).digest("hex") !== input.bodySha256))
     throw new Error("memory_get did not return the expected synthetic record")
 
   return {
-    tool: reply.tool, record_matches: true, read_only_tools: names.sort(),
+    tool: reply.tool, record_matches: !absent, read_only_tools: names.sort(),
+    ...(absent ? { record_absent: true } : {}),
     network_namespace_isolated: networkIsolated, host_private_paths_hidden: privatePathsHidden,
   }
 }).pipe(Effect.provide(mcpLayer), Effect.timeout("15 seconds"))
 
-console.log("SYMEM_OPENCODE_RESULT " + JSON.stringify(await Effect.runPromise(probe)))
+const report = JSON.stringify(await Effect.runPromise(probe))
+if (input.holdForSwitch === true) {
+  // Keep this probe process alive so the controller must close its namespace.
+  writeFileSync("/workspace/memory-get.json", report, { flag: "wx", mode: 0o600 })
+  await Bun.sleep(120_000)
+} else {
+  console.log("SYMEM_OPENCODE_RESULT " + report)
+}
 """
 
 
@@ -170,14 +182,7 @@ def prepare_source(root: Path, binary: Path) -> Path:
 
 
 def run(binary: Path) -> dict:
-    repo = Path(__file__).resolve().parents[1]
-    venv, source = repo / ".venv", repo / "src"
-    if Path(sys.prefix).resolve() != venv.resolve() or venv.is_symlink() or source.is_symlink():
-        raise ValueError("Run with the repository .venv/bin/python and non-symlinked runtime")
-    if not Path(getattr(sys, "_base_executable", sys.executable)).resolve().is_relative_to("/usr"):
-        raise ValueError("Base Python outside /usr needs a reviewed runtime mount")
-    if importlib.util.find_spec("mcp") is None:
-        raise ValueError("The repository virtual environment needs the MCP extra")
+    venv, source = repository_runtime()
     bwrap, binary = _trusted_bwrap(), native_binary(binary)
 
     with tempfile.TemporaryDirectory(prefix="symem-opencode-get-", dir="/tmp") as temporary:

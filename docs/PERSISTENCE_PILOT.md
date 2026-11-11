@@ -222,12 +222,51 @@ active. A subsequent approval revoked A and closed its namespace before
 the broker issued B's read-only grant. Exit revoked B. The broker stayed
 running and SQLite stayed byte-for-byte identical.
 
+## OpenCode under the owner controller
+
+Pass the path to the native OpenCode 2.2.5 executable with `--opencode` and
+use `/opt/symem-pilot/opencode` as its path in the sandbox. The controller
+mounts the executable, the checkout's `.venv` and `src`, and its generated
+OpenCode configuration read-only. Each approved sandbox gets the broker's
+data socket and a fresh token for that project. Bubblewrap isolates the
+network and provides temporary HOME and XDG directories. The broker's admin
+socket, key, and database stay on the host.
+
+For a writable disposable workspace, save the native CLI's configuration
+report inside that workspace. The report should include `synapsys-memory`
+from `/etc/opencode/opencode.json`.
+
+```bash
+PYTHONPATH=src .venv/bin/python -B -m synapsys_memory.controller_cli \
+  --policy /absolute/path/to/projects.json --space pilot --rights read \
+  --opencode "$HOME/.opencode/bin/opencode" \
+  -- /usr/bin/sh -c 'umask 077; set -C
+    exec /opt/symem-pilot/opencode --standalone debug config > /workspace/opencode-config.json'
+```
+
+### OpenCode project switch with the installed broker (PASS)
+
+The native CLI discovered the managed MCP server in Bubblewrap. A separate
+end-to-end switch used two disposable workspaces and the pinned OpenCode
+core probe from `scripts/verify_opencode_memory_get.py` with bundled Bun.
+OpenCode issued `memory_get` over MCP stdio in A and recovered the existing
+synthetic record from the installed broker with a read-only token. After
+owner approval, the broker rejected A's token and the controller closed
+A's PID namespace before issuing B's read-only token. The same OpenCode
+call for the same ID succeeded in B with a `null` result. Both tool catalogs
+exposed only read tools. Exiting the controller revoked B and closed its
+namespace.
+
+The broker stayed active with the same PID. SQLite kept its inode and bytes,
+had zero WAL data frames, and passed `integrity_check`. The probe called
+OpenCode's MCP service directly with no agents or model inference.
+
 ## Remaining v1 acceptance
 
 **V1 stable is BLOCKED.**
 
-- Validate the terminal workflow with the intended client launch and
-  operator-managed project policies.
+- Exercise the controller with the operator's intended workspaces and
+  project policies.
 - Verify the deployed client OS identities and permissions for the data
   socket, admin socket, SQLite, and project files.
 - Approve a restricted model-runtime bridge that preserves sandbox isolation,
