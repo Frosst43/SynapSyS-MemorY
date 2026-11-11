@@ -21,7 +21,8 @@ que es verdad: guarda y consulta datos suministrados por clientes autorizados.
 - Concesiones revocables y limites de sesiones, conexiones y handlers.
 - Migraciones atomicas, backups privados y consistentes, auditoria sin cuerpos.
 - Lanzador Bubblewrap experimental con red desactivada y un unico workspace.
-- Rechazo de directorios solapados, hardlinks, archivos especiales y politicas ambiguas.
+- Rechazo de directorios solapados, enlaces duros fuera del árbol auditado,
+  archivos especiales y políticas ambiguas.
 
 ## Datos privados frente al codigo publicado
 

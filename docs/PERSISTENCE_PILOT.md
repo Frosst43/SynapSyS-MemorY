@@ -192,6 +192,14 @@ workspace paths and their filesystem access.
 }
 ```
 
+For generated directories, a project can add `"exclude": ["build"]`.
+Each name must refer to an existing directory directly below the workspace.
+Bubblewrap replaces those directories with empty read-only mounts before
+starting the client. Their contents stay on the host. The rest of the
+workspace keeps its configured access mode and the usual audit limit.
+Nested mounts are rejected anywhere in the workspace. A hardlink is allowed
+only when every link to its inode is present in the audited files.
+
 From the checkout root, run the controller in the owner's foreground terminal.
 The command after `--` is used in each chosen workspace. This example runs a
 disposable background process.
@@ -351,14 +359,33 @@ real MCP calls, grant revocation, sandbox closure, and cleanup. The
 temporary executable, project fixtures, and SQLite database are deleted
 when the script exits.
 
+### Installed broker permissions and Mobile policy preflight (PASS)
+
+On Kubuntu, the data and admin sockets resolved to the installed broker's
+PID and owner UID. The sockets, SQLite file and admin key had mode `0600`.
+The runtime, configuration and state directories had mode `0700`. The
+broker rejected a grant bound to a different UID when the owner UID
+presented it.
+
+A disposable Bubblewrap workspace reached the installed broker with a
+read-only grant. It saw the excluded directory as empty and read-only, while
+the host fixture stayed intact. Both names of an audited internal hardlink
+were visible. The database, admin socket and key were outside the sandbox.
+Exit removed the test grants. The broker stayed active and SQLite kept its
+hash.
+
+The Mobile directory passed the controller's metadata audit with a
+read-only policy that excludes its generated `build` directory. The policy
+was checked on the host and kept private. Activation of that workspace
+through the owner's approval terminal is still pending.
+
 ## Remaining v1 acceptance
 
 **V1 stable is BLOCKED.**
 
-- Exercise the controller with the operator's intended workspaces and
-  project policies.
-- Verify the deployed client OS identities and permissions for the data
-  socket, admin socket, SQLite, and project files.
+- Exercise the controller with the operator's intended workspaces and verify
+  their file permissions from an approved session. Validate separate OS
+  identities for any deployment that uses them.
 - Approve a restricted model-runtime bridge that preserves sandbox isolation,
   then verify a tool call from an unmodified OpenCode session using that
   runtime.
