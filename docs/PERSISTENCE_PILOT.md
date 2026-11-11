@@ -209,8 +209,8 @@ that the PID namespace has closed before issuing the new grant. Enter
 `:salir` at the project prompt to revoke the current grant and close its
 sandbox.
 
-The controller reads decisions from `/dev/tty` on the host. The background
-program's input and output are routed to `/dev/null`. The controller grants
+The controller reads decisions from `/dev/tty` on the host. For background
+commands it routes input and output to `/dev/null`. The controller grants
 read access to memory by default. The owner can explicitly set broker
 permissions with `--rights`. The policy's `read_only` setting controls
 workspace files.
@@ -274,6 +274,39 @@ The controller's approval terminal stayed separate from the TUI. The test
 harness supplied the client pseudoterminal. Exiting through the controller
 revoked the grant and closed the sandbox. The broker PID and SQLite file
 hash stayed the same, and the WAL contained zero data frames.
+
+### Use a separate terminal for OpenCode
+
+From the checkout root, run this in the terminal that will display OpenCode.
+Leave it running and copy the socket path it prints.
+
+```bash
+PYTHONPATH=src .venv/bin/python -B -m synapsys_memory.client_terminal
+```
+
+In the approval terminal, run the controller with the socket path and the
+private project policy.
+
+```bash
+PYTHONPATH=src .venv/bin/python -B -m synapsys_memory.controller_cli \
+  --policy /absolute/path/to/projects.json --space pilot --rights read \
+  --opencode "$HOME/.opencode/bin/opencode" \
+  --interactive "/path/printed/by/client-terminal/client.sock"
+```
+
+Approve each project in the controller terminal. OpenCode starts in the
+second terminal and its Status panel opens with `Ctrl+X`, then `s`. An
+approved switch closes the old sandbox and connects the same second terminal
+to a fresh pseudoterminal in the new sandbox. Use `:salir` in the approval
+terminal to close the active sandbox, then `Ctrl+C` in the waiting OpenCode
+terminal to stop its listener.
+
+The integrated flow passed with two disposable projects and the installed
+broker. The native OpenCode TUI displayed `synapsys-memory Connected` in A
+and again in B. Both grants were read-only. The broker rejected A's token
+and A's namespace was closed before B's grant. Exit revoked B and closed its
+namespace. The broker kept the same PID and the SQLite file kept the same
+hash. The test used no prompts, agents, or model inference.
 
 ## Remaining v1 acceptance
 

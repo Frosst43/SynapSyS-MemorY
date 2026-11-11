@@ -18,6 +18,7 @@ from typing import TextIO
 
 from .broker import admin_request
 from .broker_cli import read_admin_key_file
+from .client_terminal import OPENCODE_COMMAND, client_pty
 from .managed_session import ExclusiveSessionController, ManagedSandbox, SessionGrant
 from .opencode_runtime import (
     PILOT_BINARY, configuration, native_binary, private_write, repository_runtime, runtime_arguments,
@@ -90,6 +91,7 @@ def run_terminal(
     reader: TextIO,
     writer: TextIO,
     opencode: Path | None = None,
+    interactive: Path | None = None,
 ) -> None:
     space = _scope(space, "space")
     rights = ",".join(sorted(ConnectorPolicy.from_values(CLIENT, rights).rights))
@@ -113,6 +115,10 @@ def run_terminal(
         runtime, config.resolve(), (home / ".local/state/synapsys-memory").resolve(),
         (home / ".local/share/synapsys-memory").resolve(),
     )
+    if interactive is not None:
+        if opencode is None or program:
+            raise ValueError("Use --interactive con --opencode y sin un comando adicional")
+        program = [*OPENCODE_COMMAND, PILOT_BINARY]
 
     if opencode is not None:
         binary = native_binary(opencode)
@@ -138,6 +144,10 @@ def run_terminal(
                 argv = runtime_arguments(argv, config=managed_config, binary=binary, venv=venv, source=source)
                 split = argv.index("--")
                 argv[split:split] = ["--setenv", "OPENCODE_DISABLE_MODELS_FETCH", "1"]
+            if interactive is not None:
+                argv[split:split] = ["--setenv", "TERM", "xterm-256color", "--unsetenv", "NO_COLOR"]
+                with client_pty(interactive, reader.fileno()) as terminal:
+                    return ManagedSandbox.start(argv, stdin=terminal, output=terminal)
             return ManagedSandbox.start(argv, output=subprocess.DEVNULL)
 
         try:
@@ -195,10 +205,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--space", required=True, help="Espacio de memoria autorizado")
     parser.add_argument("--rights", default="read", help="Permisos del broker separados por coma (por defecto read)")
     parser.add_argument("--opencode", type=Path, help=f"Monta OpenCode V2 en {PILOT_BINARY}")
+    parser.add_argument("--interactive", type=Path, metavar="SOCKET",
+                        help="Usa la terminal separada de synapsys_memory.client_terminal")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- programa [argumentos]")
     args = parser.parse_args(argv)
     program = args.command[1:] if args.command[:1] == ["--"] else args.command
-    if not program:
+    if args.interactive is not None and (args.opencode is None or program):
+        parser.error("Use --interactive con --opencode y sin un comando adicional")
+    if not program and args.interactive is None:
         parser.error("Indique el programa para ejecutar dentro de Bubblewrap")
 
     def interrupt(_signum, _frame):
@@ -210,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
             run_terminal(
                 args.policy, program, space=args.space, rights=args.rights,
                 reader=reader, writer=writer, opencode=args.opencode,
+                interactive=args.interactive,
             )
         return 0
     except KeyboardInterrupt:
