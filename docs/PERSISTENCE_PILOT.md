@@ -385,6 +385,40 @@ and Bubblewrap. It prints a JSON `PASS` after checking four MCP calls and
 cleanup. Its provider plugin stays inside the disposable project and the
 application keeps its isolated network namespace throughout the test.
 
+### Restricted local runtime access
+
+Pass `--runtime-model MODEL_ID` to the controller with `--opencode` to
+authorize one model for each approved sandbox. The host runtime must listen
+on `127.0.0.1:11434`. Use `--runtime-port PORT` if the local server uses
+another port. The managed OpenCode configuration selects
+`local-runtime/chat`, which sends the authorized model ID.
+[OpenCode provider configuration](https://opencode.ai/docs/providers/)
+
+Bubblewrap keeps its own network namespace. OpenCode reaches a loopback
+relay inside that namespace. The relay connects through a private Unix
+socket whose host worker forwards only `POST /v1/chat/completions` to the
+configured host loopback port. The worker accepts text messages and
+function tools with a JSON body of up to 1 MiB. It rejects other models,
+other endpoints, image URLs, and redirects. Client headers such as
+authorization and cookies are stripped. The controller removes the socket
+and closes its connections before activating another project.
+
+The HTTP compatibility test uses a simulated runtime and a disposable
+broker. It drives the installed OpenCode through four MCP calls in two
+temporary projects. It checks model and endpoint restrictions, streamed
+responses, project memory isolation, and closure of a stream that remains
+open during the switch.
+
+```bash
+PYTHONPATH=src .venv/bin/python -B scripts/verify_opencode_runtime_bridge.py
+```
+
+The real runtime test remains pending. For Ollama, the bridge targets its
+OpenAI-compatible chat API. Ollama's local-only setting and the installed
+model determine where inference runs.
+[Ollama chat API](https://docs.ollama.com/api/openai-compatibility)
+· [Ollama local-only mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features)
+
 ### Installed broker permissions and Mobile policy preflight (PASS)
 
 On Kubuntu, the data and admin sockets resolved to the installed broker's
@@ -412,5 +446,5 @@ through the owner's approval terminal is still pending.
 - Exercise the controller with the operator's intended workspaces and verify
   their file permissions from an approved session. Validate separate OS
   identities for any deployment that uses them.
-- Approve a restricted bridge to the intended local model runtime and verify
-  a tool call from OpenCode with that runtime.
+- Verify a tool call from OpenCode through the restricted bridge with the
+  intended local model runtime.

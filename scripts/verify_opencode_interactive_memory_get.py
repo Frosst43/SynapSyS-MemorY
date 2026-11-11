@@ -211,12 +211,12 @@ def seed_projects(root: Path, admin: Path, data: Path, key: str, space: str) -> 
 
 
 def sandbox_handles(stack: ExitStack, controller: Terminal) -> tuple[int, list[int]]:
-    def only_child(pid: int) -> int:
-        child, = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
-        return int(child)
+    def children(pid: int) -> list[int]:
+        return [int(child) for child in Path(f"/proc/{pid}/task/{pid}/children").read_text().split()]
 
-    monitor = only_child(controller.pid)
-    init = only_child(monitor)
+    monitor, = (child for child in children(controller.pid)
+                if Path(f"/proc/{child}/comm").read_text().strip() == "bwrap")
+    init, = children(monitor)
     require(os.readlink(f"/proc/{init}/ns/net") != os.readlink("/proc/self/ns/net"),
             "Sandbox network namespace matches the host")
     handles = []
@@ -260,6 +260,7 @@ def verify_switch(
     *,
     prepare_project: Callable[[Path], None] | None = None,
     verify_client: Callable[[Terminal, Path, int], None] = verify_tui,
+    controller_options: tuple[str, ...] = (),
 ) -> None:
     space = "interactive-memory-get"
     policy = seed_projects(root, admin, data, key, space)
@@ -286,6 +287,7 @@ def verify_switch(
         cli = Terminal(stack, "synapsys_memory.controller_cli", [
             "--policy", str(policy), "--space", space, "--rights", "read", "--opencode", str(binary),
             "--interactive", os.fsdecode(socket_path.group(1)),
+            *controller_options,
         ], env)
         cli.expect_line("Proyecto de destino")
         cli.send(b"project-a\n")

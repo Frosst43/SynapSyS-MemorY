@@ -70,9 +70,9 @@ privilegios especiales. La colaboracion padre/hijo sigue aplazada.
 
 Las comprobaciones de rutas y enlaces son un preflight, no una defensa
 contra un proceso no aislado del mismo UID que cambie el host concurrentemente.
-Bubblewrap no es por si solo un producto de seguridad completo. La red
-bloqueada impide conectarse directamente al Ollama del host; no desactives el
- aislamiento para eludirlo. Falta integrar un acceso explicitamente autorizado.
+Bubblewrap mantiene la red aislada. El controlador permite autorizar el chat
+de un modelo local mediante un socket privado de la sesión.
+[Acceso restringido al runtime local](docs/PERSISTENCE_PILOT.md#restricted-local-runtime-access)
 
 `backup` es una operacion de administrador que incluye TODA la base, no una
 exportacion por proyecto. No se expone a herramientas MCP ni clientes del

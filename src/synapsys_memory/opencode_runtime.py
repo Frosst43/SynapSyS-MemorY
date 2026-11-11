@@ -8,15 +8,17 @@ from pathlib import Path
 import stat
 import sys
 
+from .runtime_bridge import LOOPBACK, RUNTIME_PORT
+
 SERVER_NAME = "synapsys-memory"
 MANAGED_CONFIG = "/etc/opencode/opencode.json"
 PILOT_BINARY = "/opt/symem-pilot/opencode"
 
 
-def configuration(python: str) -> dict:
+def configuration(python: str, *, runtime_model: str | None = None) -> dict:
     if not Path(python).is_absolute():
         raise ValueError("Python runtime must be an absolute path")
-    return {
+    config = {
         "$schema": "https://opencode.ai/config.json",
         "update": "disable",
         "share": "disabled",
@@ -30,6 +32,17 @@ def configuration(python: str) -> dict:
             },
         }}},
     }
+    if runtime_model is not None:
+        config["model"] = "local-runtime/chat"
+        config["providers"] = {"local-runtime": {
+            "name": "Local runtime",
+            "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": f"http://{LOOPBACK}:{RUNTIME_PORT}/v1", "apiKey": "local"},
+            "models": {"chat": {
+                "modelID": runtime_model, "name": runtime_model, "capabilities": {"tools": True},
+            }},
+        }}
+    return config
 
 
 def private_write(path: Path, text: str) -> None:

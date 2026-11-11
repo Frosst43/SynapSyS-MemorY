@@ -24,6 +24,7 @@ from .opencode_runtime import (
     PILOT_BINARY, configuration, native_binary, private_write, repository_runtime, runtime_arguments,
 )
 from .policy import ConnectorPolicy
+from .runtime_bridge import RUNTIME_PORT, SANDBOX_SOCKET, RuntimeBridge, validate_model, validate_port
 from .sandbox import (
     MemoryBinding, ProjectSandbox, SandboxError, _check_memory_session, _trusted_bwrap,
     _trusted_memory_path, build_command, load_policy,
@@ -92,8 +93,15 @@ def run_terminal(
     writer: TextIO,
     opencode: Path | None = None,
     interactive: Path | None = None,
+    runtime_model: str | None = None,
+    runtime_port: int = RUNTIME_PORT,
 ) -> None:
     space = _scope(space, "space")
+    if runtime_model is not None:
+        if opencode is None:
+            raise ValueError("El runtime local requiere --opencode")
+        validate_model(runtime_model)
+        validate_port(runtime_port)
     rights = ",".join(sorted(ConnectorPolicy.from_values(CLIENT, rights).rights))
     bwrap = _trusted_bwrap()
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.geteuid()}")
@@ -134,7 +142,9 @@ def run_terminal(
         token_dir = Path(temporary)
         managed_config = token_dir / "opencode.json"
         if opencode is not None:
-            private_write(managed_config, json.dumps(configuration(str(venv / "bin/python"))))
+            private_write(managed_config, json.dumps(configuration(
+                str(venv / "bin/python"), runtime_model=runtime_model,
+            )))
 
         def launch(grant: SessionGrant) -> ManagedSandbox:
             spec = grant.private
@@ -144,7 +154,25 @@ def run_terminal(
                 argv = runtime_arguments(argv, config=managed_config, binary=binary, venv=venv, source=source)
                 split = argv.index("--")
                 argv[split:split] = ["--setenv", "OPENCODE_DISABLE_MODELS_FETCH", "1"]
+            if runtime_model is not None:
+                bridge = RuntimeBridge(spec.memory.token_file.with_suffix(".sock"), runtime_port, runtime_model)
+                revoke_memory = grant.revoke
+
+                def revoke():
+                    try:
+                        bridge.close()
+                    finally:
+                        revoke_memory()
+
+                grant.revoke = revoke
+                bridge.start()
+                split = argv.index("--")
+                argv[split:split + 1] = [
+                    "--ro-bind", str(bridge.path), SANDBOX_SOCKET, "--",
+                    str(venv / "bin/python"), "-IB", "-m", "synapsys_memory.runtime_bridge", "client", "--",
+                ]
             if interactive is not None:
+                split = argv.index("--")
                 argv[split:split] = ["--setenv", "TERM", "xterm-256color", "--unsetenv", "NO_COLOR"]
                 with client_pty(interactive, reader.fileno()) as terminal:
                     return ManagedSandbox.start(argv, stdin=terminal, output=terminal)
@@ -207,6 +235,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--opencode", type=Path, help=f"Monta OpenCode V2 en {PILOT_BINARY}")
     parser.add_argument("--interactive", type=Path, metavar="SOCKET",
                         help="Usa la terminal separada de synapsys_memory.client_terminal")
+    parser.add_argument("--runtime-model", metavar="MODELO", help="Autoriza un único modelo del runtime local")
+    parser.add_argument("--runtime-port", type=int, metavar="PUERTO",
+                        help=f"Puerto del runtime en 127.0.0.1 (por defecto {RUNTIME_PORT})")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- programa [argumentos]")
     args = parser.parse_args(argv)
     program = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -214,6 +245,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("Use --interactive con --opencode y sin un comando adicional")
     if not program and args.interactive is None:
         parser.error("Indique el programa para ejecutar dentro de Bubblewrap")
+    if args.runtime_model is not None and args.opencode is None:
+        parser.error("--runtime-model requiere --opencode")
+    if args.runtime_port is not None and args.runtime_model is None:
+        parser.error("--runtime-port requiere --runtime-model")
 
     def interrupt(_signum, _frame):
         raise KeyboardInterrupt
@@ -225,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.policy, program, space=args.space, rights=args.rights,
                 reader=reader, writer=writer, opencode=args.opencode,
                 interactive=args.interactive,
+                runtime_model=args.runtime_model,
+                runtime_port=RUNTIME_PORT if args.runtime_port is None else args.runtime_port,
             )
         return 0
     except KeyboardInterrupt:
