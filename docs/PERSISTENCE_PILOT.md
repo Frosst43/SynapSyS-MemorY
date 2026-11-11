@@ -329,6 +329,28 @@ Exit revoked B and closed its sandbox. The test process and disposable
 SQLite were removed. The persistent broker kept its PID and database hash.
 The test used no prompts, agents, or model inference.
 
+Run the interactive verification from the checkout root on Linux with Git,
+Bubblewrap, the repository's `.venv` with the MCP extra, and native OpenCode
+2.2.5 with bundled Bun 1.4.4.
+
+```bash
+PYTHONPATH=src .venv/bin/python -B scripts/verify_opencode_interactive_memory_get.py
+```
+
+Use `--opencode /path/to/opencode` if the executable lives outside
+`~/.opencode/bin/opencode`. Preparation downloads the pinned OpenCode source
+and locked dependencies with install scripts disabled, applies the
+[test patch](../scripts/fixtures/opencode-2.2.5-interactive-memory-get.patch),
+and builds a temporary executable. The script drives the approval and
+OpenCode terminals through pseudoterminals. It starts its own broker with
+private sockets and disposable SQLite. The TUI runs inside Bubblewrap with
+network isolation.
+
+A successful run prints a JSON summary with `"result": "PASS"` after four
+real MCP calls, grant revocation, sandbox closure, and cleanup. The
+temporary executable, project fixtures, and SQLite database are deleted
+when the script exits.
+
 ## Remaining v1 acceptance
 
 **V1 stable is BLOCKED.**

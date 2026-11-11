@@ -138,10 +138,12 @@ class ObservedBroker(BrokerDaemon):
         return value
 
 
-def prepare_source(root: Path, binary: Path) -> Path:
-    env = {
+def bun_environment(root: Path) -> dict[str, str]:
+    return {
         "PATH": os.defpath,
+        "HOME": str(root),
         "LANG": "C.UTF-8",
+        "BUN_BE_BUN": "1",
         "NO_COLOR": "1",
         "OPENCODE_DISABLE_MODELS_FETCH": "1",
         "BUN_TELEMETRY_DISABLED": "1",
@@ -151,6 +153,11 @@ def prepare_source(root: Path, binary: Path) -> Path:
         "XDG_DATA_HOME": str(root / "data"),
         "XDG_STATE_HOME": str(root / "state"),
     }
+
+
+def prepare_checkout(root: Path, binary: Path, package: str) -> Path:
+    env = bun_environment(root)
+    env.pop("BUN_BE_BUN")
     opencode = subprocess.check_output([binary, "--version"], cwd=root, env=env, text=True, timeout=6)
     if opencode.strip() != f"opencode v{OPENCODE_VERSION}":
         raise ValueError(f"This probe requires OpenCode {OPENCODE_VERSION}")
@@ -171,12 +178,17 @@ def prepare_source(root: Path, binary: Path) -> Path:
     archive.unlink()
     checkout = root / f"opencode-{OPENCODE_COMMIT}"
     install = subprocess.run(
-        [binary, "install", "--filter", "@opencode/core", "--frozen-lockfile", "--ignore-scripts", "--no-progress"],
+        [binary, "install", "--filter", package, "--frozen-lockfile", "--ignore-scripts", "--no-progress"],
         cwd=checkout, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, timeout=120,
     )
     if install.returncode:
         raise RuntimeError("Could not prepare OpenCode dependencies\n" + redact(install.stdout)[-3000:])
+    return checkout
+
+
+def prepare_source(root: Path, binary: Path) -> Path:
+    checkout = prepare_checkout(root, binary, "@opencode/core")
     private_write(checkout / ENTRYPOINT, PROBE)
     return checkout
 
