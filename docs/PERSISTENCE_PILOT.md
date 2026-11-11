@@ -308,6 +308,27 @@ and A's namespace was closed before B's grant. Exit revoked B and closed its
 namespace. The broker kept the same PID and the SQLite file kept the same
 hash. The test used no prompts, agents, or model inference.
 
+### Interactive `memory_get` after a project switch (PASS)
+
+A temporary OpenCode 2.2.5 build from the pinned source above added a test
+action to the Status panel. Opening Status sent a local RPC to the OpenCode
+server already serving that TUI. The server called `Mcp.Service.callTool`
+on its configured SynapSyS-MemorY connection over MCP stdio. The installed
+OpenCode binary and controller code stayed intact.
+
+The installed broker executable ran a separate test process with disposable
+SQLite containing one synthetic memory per project. A recovered its own
+memory and received `null` for B's ID. After owner approval, the controller
+revoked A and closed its namespace before granting B read access. From the
+same second terminal, B recovered its own memory and received a successful
+`null` for the ID verified in A. Both successful reads matched the expected
+ID, scope, revision, and body hash. Both interactive sessions exposed only
+read tools.
+
+Exit revoked B and closed its sandbox. The test process and disposable
+SQLite were removed. The persistent broker kept its PID and database hash.
+The test used no prompts, agents, or model inference.
+
 ## Remaining v1 acceptance
 
 **V1 stable is BLOCKED.**
@@ -317,5 +338,5 @@ hash. The test used no prompts, agents, or model inference.
 - Verify the deployed client OS identities and permissions for the data
   socket, admin socket, SQLite, and project files.
 - Approve a restricted model-runtime bridge that preserves sandbox isolation,
-  then verify an actual tool call from a normal OpenCode session using that
-  runtime. This session-level acceptance remains untested.
+  then verify a tool call from an unmodified OpenCode session using that
+  runtime.
