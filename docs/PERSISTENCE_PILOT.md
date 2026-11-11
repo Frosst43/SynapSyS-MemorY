@@ -359,6 +359,32 @@ real MCP calls, grant revocation, sandbox closure, and cleanup. The
 temporary executable, project fixtures, and SQLite database are deleted
 when the script exits.
 
+### Unmodified OpenCode with a simulated provider (PASS)
+
+The installed OpenCode 2.2.5 executable completed its ordinary interactive
+tool workflow using a deterministic local provider plugin. The plugin used
+the supported SDK hook and returned scripted tool-call events. OpenCode
+executed the calls through its normal tool registry and MCP connection.
+The provider verified the tool results and returned a fixed final response
+to the TUI.
+
+The test submitted one synthetic prompt in each disposable project. A
+recovered its own record and received `null` for B. After the approved switch,
+B recovered its record with its read-only grant and received `null` for A.
+The old grant and PID namespace closed before B's grant. The script checked
+the installed executable's hash, revoked B at exit, and removed the temporary
+broker, SQLite database, configuration and workspaces. The provider returned
+fixed SDK events with zero token usage.
+
+```bash
+PYTHONPATH=src .venv/bin/python -B scripts/verify_opencode_simulated_provider.py
+```
+
+This test uses the repository's MCP-enabled `.venv`, native OpenCode 2.2.5,
+and Bubblewrap. It prints a JSON `PASS` after checking four MCP calls and
+cleanup. Its provider plugin stays inside the disposable project and the
+application keeps its isolated network namespace throughout the test.
+
 ### Installed broker permissions and Mobile policy preflight (PASS)
 
 On Kubuntu, the data and admin sockets resolved to the installed broker's
@@ -386,6 +412,5 @@ through the owner's approval terminal is still pending.
 - Exercise the controller with the operator's intended workspaces and verify
   their file permissions from an approved session. Validate separate OS
   identities for any deployment that uses them.
-- Approve a restricted model-runtime bridge that preserves sandbox isolation,
-  then verify a tool call from an unmodified OpenCode session using that
-  runtime.
+- Approve a restricted bridge to the intended local model runtime and verify
+  a tool call from OpenCode with that runtime.

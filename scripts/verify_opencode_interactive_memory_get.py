@@ -20,6 +20,7 @@ import tarfile
 import tempfile
 import termios
 import time
+from typing import Callable
 
 from synapsys_memory.broker import BrokerClient, admin_request
 from synapsys_memory.opencode_runtime import PILOT_BINARY, native_binary, private_write, repository_runtime
@@ -239,7 +240,10 @@ def verify_tui(terminal: Terminal, workspace: Path, init: int) -> None:
     terminal.expect(rb"synapsys-memory[ \t]*Connected", "OpenCode did not display synapsys-memory Connected")
     outcome = terminal.expect(rb"Synapsys MCP check (passed|failed)", "The TUI did not report the MCP call")
     require(outcome.group(1) == b"passed", "The interactive OpenCode MCP check failed")
+    verify_report(workspace, init)
 
+
+def verify_report(workspace: Path, init: int) -> None:
     report = json.loads(read_private(workspace / "symem-result.json", limit=4096))
     require(report["own_memory_matches"] is True and report["foreign_memory_null"] is True,
             "The MCP result did not prove project isolation")
@@ -253,9 +257,15 @@ def verify_tui(terminal: Terminal, workspace: Path, init: int) -> None:
 
 def verify_switch(
     root: Path, binary: Path, admin: Path, data: Path, key: str, env: dict[str, str],
+    *,
+    prepare_project: Callable[[Path], None] | None = None,
+    verify_client: Callable[[Terminal, Path, int], None] = verify_tui,
 ) -> None:
     space = "interactive-memory-get"
     policy = seed_projects(root, admin, data, key, space)
+    if prepare_project is not None:
+        for project in (PROJECT_A, PROJECT_B):
+            prepare_project(root / project)
     runtime = Path(env["XDG_RUNTIME_DIR"])
 
     def sessions():
@@ -285,7 +295,7 @@ def verify_switch(
         first, = sessions()
         token_a, client_a = credentials(PROJECT_A, first)
         init_a, handles_a = sandbox_handles(stack, cli)
-        verify_tui(ui, root / PROJECT_A, init_a)
+        verify_client(ui, root / PROJECT_A, init_a)
         print("A recovered its synthetic memory and received null for B", file=sys.stderr, flush=True)
 
         ui.output.clear()
@@ -306,7 +316,7 @@ def verify_switch(
         token_b, client_b = credentials(PROJECT_B, second)
         init_b, handles_b = sandbox_handles(stack, cli)
         ui.expect_line("Esperando al siguiente proyecto aprobado.")
-        verify_tui(ui, root / PROJECT_B, init_b)
+        verify_client(ui, root / PROJECT_B, init_b)
         print("B recovered its synthetic memory and received null for A", file=sys.stderr, flush=True)
 
         ui.output.clear()
