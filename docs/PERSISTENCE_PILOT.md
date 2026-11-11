@@ -261,6 +261,20 @@ The broker stayed active with the same PID. SQLite kept its inode and bytes,
 had zero WAL data frames, and passed `integrity_check`. The probe called
 OpenCode's MCP service directly with no agents or model inference.
 
+### Interactive OpenCode startup in Bubblewrap (PASS)
+
+The controller launched native OpenCode 2.2.5 for a disposable project with
+the installed broker. A separate pseudoterminal inside the sandbox let the
+test open the TUI's Status panel with `Ctrl+X`, then `s`. The panel displayed
+`synapsys-memory Connected`, and the MCP process was alive in the sandbox.
+The broker confirmed the active project's read-only grant. The test used no
+prompts, agents, or model inference.
+
+The controller's approval terminal stayed separate from the TUI. The test
+harness supplied the client pseudoterminal. Exiting through the controller
+revoked the grant and closed the sandbox. The broker PID and SQLite file
+hash stayed the same, and the WAL contained zero data frames.
+
 ## Remaining v1 acceptance
 
 **V1 stable is BLOCKED.**
