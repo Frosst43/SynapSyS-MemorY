@@ -14,6 +14,16 @@ from .secureio import read_private
 _BASE = Path.home() / ".local" / "state" / "synapsys-memory"
 
 
+def read_admin_key_file(path: Path) -> str:
+    try:
+        key = read_private(path, limit=4096).decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError as exc:
+        raise ValueError("El archivo de clave administrativa debe ser texto UTF-8") from exc
+    if len(key) < 48:
+        raise ValueError("--admin-key-file debe contener al menos 48 caracteres")
+    return key
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="synapsys-memory-broker")
     parser.add_argument("--socket", type=Path, default=_BASE / "data.sock")
@@ -36,15 +46,12 @@ def main(argv: list[str] | None = None) -> int:
             subp.add_argument("--peer-uid", type=int, default=None, help="UID Linux del ejecutor autorizado")
     args = parser.parse_args(argv)
     try:
-        key = os.environ.get("SYMEM_ADMIN_KEY", "")
-        if args.admin_key_file is not None:
-            try:
-                key = read_private(args.admin_key_file, limit=4096).decode("utf-8").rstrip("\r\n")
-            except UnicodeDecodeError:
-                parser.error("El archivo de clave administrativa debe ser texto UTF-8")
-        if len(key) < 48:
-            source = "--admin-key-file" if args.admin_key_file is not None else "SYMEM_ADMIN_KEY"
-            parser.error(f"{source} debe contener al menos 48 caracteres")
+        if args.admin_key_file is None:
+            key = os.environ.get("SYMEM_ADMIN_KEY", "")
+            if len(key) < 48:
+                parser.error("SYMEM_ADMIN_KEY debe contener al menos 48 caracteres")
+        else:
+            key = read_admin_key_file(args.admin_key_file)
 
         if args.command == "serve":
             stopping = threading.Event()

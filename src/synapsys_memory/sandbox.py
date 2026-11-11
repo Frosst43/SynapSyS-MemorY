@@ -157,7 +157,13 @@ def _trusted_memory_path(value: str, *, socket_file: bool) -> Path:
     return real
 
 
-def load_policy(policy_path: str | Path, project_id: str) -> ProjectSandbox:
+def load_policy(
+    policy_path: str | Path,
+    project_id: str,
+    *,
+    protected_paths: tuple[Path, ...] = (),
+    workspace_only: bool = False,
+) -> ProjectSandbox:
     if not isinstance(project_id, str) or not _PROJECT_ID.fullmatch(project_id) or project_id in (".", ".."):
         raise SandboxError("Identificador de proyecto no valido")
     path = Path(policy_path)
@@ -172,17 +178,21 @@ def load_policy(policy_path: str | Path, project_id: str) -> ProjectSandbox:
     if not isinstance(projects, dict) or project_id not in projects:
         raise SandboxError("El proyecto no esta autorizado en esta politica")
     required = {"workspace", "read_only"}
+    allowed = required if workspace_only else required | {"memory"}
     workspaces: dict[str, Path] = {}
     for name, definition in projects.items():
         if (not isinstance(name, str) or not _PROJECT_ID.fullmatch(name)
                 or not isinstance(definition, dict)
                 or not required <= set(definition)
-                or not set(definition) <= required | {"memory"}
+                or not set(definition) <= allowed
                 or type(definition["read_only"]) is not bool):
             raise SandboxError("Politica del proyecto incompleta o ambigua")
         candidate = _workspace(definition["workspace"])
         if path.is_relative_to(candidate):
             raise SandboxError("Policy is inside a registered project")
+        if any(candidate.is_relative_to(protected) or protected.is_relative_to(candidate)
+               for protected in protected_paths):
+            raise SandboxError("Un workspace se solapa con una ruta privada del controlador")
         for previous in workspaces.values():
             if candidate.is_relative_to(previous) or previous.is_relative_to(candidate):
                 raise SandboxError("Project workspaces overlap; combined projects are not enabled")

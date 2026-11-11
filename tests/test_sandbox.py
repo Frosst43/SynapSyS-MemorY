@@ -69,6 +69,16 @@ class SandboxTests(unittest.TestCase):
         with self.assertRaises(SandboxError):
             load_policy(self.cfg, "a")
 
+    def test_controller_checks_protected_paths_for_every_workspace(self):
+        for protected in (self.root_b / "key", self.root_b, self.base):
+            with self.subTest(protected=protected), self.assertRaisesRegex(SandboxError, "ruta privada"):
+                load_policy(self.cfg, "a", protected_paths=(protected,), workspace_only=True)
+
+    def test_workspace_policy_rejects_static_memory_binding(self):
+        self.write_config({"a": {"workspace": str(self.root_a), "read_only": False, "memory": {}}})
+        with self.assertRaises(SandboxError):
+            load_policy(self.cfg, "a", workspace_only=True)
+
     def test_bwrap_launch_failure_does_not_fallback(self):
         with patch("synapsys_memory.sandbox._trusted_bwrap", return_value="/usr/bin/bwrap"), \
              patch("synapsys_memory.sandbox.subprocess.run", side_effect=OSError("namespace denied")):

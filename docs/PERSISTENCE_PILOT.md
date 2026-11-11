@@ -171,17 +171,65 @@ ID and FTS5, recreated both sockets, and rejected the previous token. A
 normal stop removed the runtime directory and left the temporary SQLite file
 intact until test cleanup.
 
+The installed user unit also passed startup, supervised recovery, and clean
+stop with the persistent database. A temporary read-only grant recovered the
+existing synthetic record after `SIGKILL`. SQLite passed integrity checking
+and kept the same inode and SHA-256. The service was left active and enabled.
+
+## Owner approval for project changes
+
+Use the installed user broker and an owner-private policy file with mode
+`0600` outside the registered workspaces. The policy registers disjoint
+workspace paths and their filesystem access.
+
+```json
+{
+  "schema_version": 1,
+  "projects": {
+    "project-a": {"workspace": "/absolute/path/to/project-a", "read_only": true},
+    "project-b": {"workspace": "/absolute/path/to/project-b", "read_only": true}
+  }
+}
+```
+
+From the checkout root, run the controller in the owner's foreground terminal.
+The command after `--` is used in each chosen workspace. This example runs a
+disposable background process.
+
+```bash
+PYTHONPATH=src .venv/bin/python -B -m synapsys_memory.controller_cli \
+  --policy /absolute/path/to/projects.json --space personal \
+  -- /usr/bin/sleep 300
+```
+
+Enter a project ID from the policy. Answer `s` to approve the activation or
+switch. Answer `n` or press Enter to deny it and keep the current sandbox
+and grant. On approval, the controller revokes the old grant and confirms
+that the PID namespace has closed before issuing the new grant. Enter
+`:salir` at the project prompt to revoke the current grant and close its
+sandbox.
+
+The controller reads decisions from `/dev/tty` on the host. The background
+program's input and output are routed to `/dev/null`. The controller grants
+read access to memory by default. The owner can explicitly set broker
+permissions with `--rights`. The policy's `read_only` setting controls
+workspace files.
+
+The terminal flow passed with the installed broker and two disposable
+workspaces. Scripted input through a host pseudoterminal denied B and
+confirmed that A's sandbox, detached descendant, and token were still
+active. A subsequent approval revoked A and closed its namespace before
+the broker issued B's read-only grant. Exit revoked B. The broker stayed
+running and SQLite stayed byte-for-byte identical.
+
 ## Remaining v1 acceptance
 
 **V1 stable is BLOCKED.**
 
-- Validate installation and daily operation of the broker unit with the
-  intended deployment paths and operator credential. The transient test
-  covers supervised recovery with disposable data.
-- Exercise explicit owner approval and denial when switching projects with
-  the deployed controller, including revocation and sandbox shutdown.
-- Verify the deployment's OS identities and permissions for the data socket,
-  admin socket, SQLite, and project files.
+- Validate the terminal workflow with the intended client launch and
+  operator-managed project policies.
+- Verify the deployed client OS identities and permissions for the data
+  socket, admin socket, SQLite, and project files.
 - Approve a restricted model-runtime bridge that preserves sandbox isolation,
   then verify an actual tool call from a normal OpenCode session using that
   runtime. This session-level acceptance remains untested.
