@@ -79,20 +79,30 @@ exportacion por proyecto. No se expone a herramientas MCP ni clientes del
 broker. El borrado activo no elimina backups externos ni garantiza borrado
 forense. Las migraciones no proporcionan downgrade automatico.
 
-## Resultado de la auditoria local
+## Resultados de pruebas y auditoria
 
-139/139 pruebas unitarias y de sockets PASS; prueba con dos UIDs Linux reales
-PASS. Las pruebas MCP y Bubblewrap de dev5 pasaron en el equipo del propietario;
-la revision rc1 debe volver a validar esas integraciones. En el entorno de
-esta auditoria no estan disponibles el SDK MCP ni Bubblewrap.
+Estado actual (2026-12-06): 237/237 pruebas unitarias y de sockets PASS en
+verificacion local sobre `48a662a`. En la maquina destino,
+`scripts/validate_release.py` confirmo en esa misma revision la suite, el
+handshake MCP por stdio y las pruebas Bubblewrap+broker; los gates que
+siguen abiertos son los de aceptacion manual del piloto
+([restante para v1](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)):
+aprobar los workspaces de uso diario, verificar sus montajes y conexiones,
+y revisar identidades OS separadas en despliegues que las usen.
 
-La medicion sintetica local con 10.000 recuerdos y 200 consultas dio p50
-11,384 ms y p95 13,055 ms, sin contar MCP ni un cliente de IA. No es una promesa
-para otro equipo o corpus. Ver [auditoria y gates](docs/V1_AUDIT.md).
+Evidencia historica (auditoria del 2026-11-10, revision dev5): 139/139
+pruebas unitarias y de sockets PASS y prueba con dos UIDs Linux reales PASS.
+En el entorno de esa auditoria no estaban disponibles el SDK MCP ni
+Bubblewrap; esas integraciones se revalidaron despues en el equipo del
+propietario, segun [V1_AUDIT.md](docs/V1_AUDIT.md) y el piloto.
+
+La medicion sintetica de la auditoria con 10.000 recuerdos y 200 consultas
+dio p50 11,384 ms y p95 13,055 ms, sin contar MCP ni un cliente de IA. No
+es una promesa para otro equipo o corpus.
 
 Los [fragmentos de conectores](examples/README.md) no equivalen a integraciones
 validadas ni conceden permisos por si mismos.
 
-Los documentos `V02_*` son historicos; este README y `V1_AUDIT.md` describen
-el alcance actual. El repositorio publico no cambia la licencia propietaria
+Los documentos `V02_*` son historicos; este README, `ARCHITECTURE.md` y
+`V1_AUDIT.md` describen el alcance actual. El repositorio publico no cambia la licencia propietaria
 ya declarada en `pyproject.toml`; no se ha elegido una licencia nueva.
