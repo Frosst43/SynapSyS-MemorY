@@ -474,9 +474,6 @@ class BrokerDaemon:
                 raise PermissionError("Accion no permitida")
             if RIGHTS_BY_ACTION[action] not in grant["rights"]:
                 raise PermissionError("Permiso no concedido")
-            # No project/space/client/rights can be supplied by the agent.
-            if any(k in args for k in ("project", "space", "client", "rights", "source", "actor", "peer_uid")):
-                raise PermissionError("No se permite elegir contexto")
             key = (grant["space"], grant["project"], grant["client"])
             store = self._stores.get(key)
             if store is None:

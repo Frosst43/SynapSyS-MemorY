@@ -46,10 +46,17 @@ def make_server(store: MemoryStore, policy: ConnectorPolicy | None = None):
             return saved
 
         @server.tool()
-        def memory_update(id: str, body: str, expected_revision: int, title: str = "") -> dict | None:
-            """Corrige un recuerdo existente, sin cambiar de proyecto."""
+        def memory_update(id: str, body: str, expected_revision: int, title: str = "",
+                          tags: list[str] | None = None, importance: int | None = None) -> dict | None:
+            """Corrige un recuerdo existente, sin cambiar de proyecto.
+
+            tags e importance son opcionales: si se omiten se conservan
+            los valores actuales del recuerdo.
+            """
             policy.require("write")
-            updated = store.update(id, body=body, title=title, expected_revision=expected_revision)
+            updated = store.update(id, body=body, title=title,
+                                   expected_revision=expected_revision,
+                                   tags=tags, importance=importance)
             if updated is not None and not policy.permits("read"):
                 return {"id": updated["id"], "revision": updated["revision"]}
             return updated
