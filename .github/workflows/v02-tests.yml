@@ -3,9 +3,13 @@ name: SynapSyS-MemorY v0.2 validation
 on:
   pull_request:
   push:
-    branches:
-      - experiment/v02-permissions-mcp-migration
   workflow_dispatch:
+
+# Un push a una rama con PR abierta dispara push y pull_request a la vez;
+# esta agrupación cancela la ejecución redundante y las obsoletas.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
