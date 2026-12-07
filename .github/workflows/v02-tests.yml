@@ -8,7 +8,7 @@ on:
 # Un push a una rama con PR abierta dispara push y pull_request a la vez;
 # esta agrupación cancela la ejecución redundante y las obsoletas.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -35,3 +35,7 @@ jobs:
         run: PYTHONPATH=src python -m unittest discover -s tests -v
       - name: Real MCP stdio protocol handshake
         run: python scripts/verify_mcp_stdio.py
+      - name: Build the desktop installer
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          python scripts/build_deb.py dist/synapsys_memory-*-py3-none-any.whl

@@ -2,17 +2,35 @@
 
 SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recuperarlos por ID o buscar palabras en el título, el texto y las etiquetas. Cada recuerdo pertenece a un espacio y un proyecto. El motor funciona sin modelos de IA, servicios externos ni GPU.
 
-**Versión 1.0.0rc1.** La candidata está disponible para probar. La publicación estable sigue pendiente de la aceptación de los proyectos de uso diario. [Estado de la versión](docs/DEVELOPMENT.md)
+**Versión 1.0.0rc2.** La candidata está disponible para probar. La publicación estable sigue pendiente de la aceptación de los proyectos de uso diario. [Estado de la versión](docs/DEVELOPMENT.md)
 
 | Quiero… | Plataforma | Por dónde empezar |
 | --- | --- | --- |
 | Guardar y buscar recuerdos desde la terminal | Linux o Windows | [Instalar en Linux](#linux) · [Instalar en Windows](#windows) |
-| Ver recuerdos administrados desde el escritorio | Linux con KDE o GNOME | [Panel de administración local](#panel-de-administración-local) |
+| Instalar Memory desde el escritorio | Ubuntu/Kubuntu 26.04 o Debian 13 | [Instalador gráfico](#instalador-gráfico) |
 | Dar a un asistente acceso a un proyecto | Linux | [Servicio local y conexiones de agentes](#servicio-local-y-conexiones-de-agentes) |
 
-## Descargar
+## Instalador gráfico
 
-[Descargar el paquete de instalación 1.0.0rc1 (.whl)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl) · [Ver la publicación en GitHub](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc1)
+En Ubuntu/Kubuntu 26.04 y Debian 13, descarga el instalador y ábrelo con doble clic.
+El gestor de aplicaciones del sistema instalará Memory y las bibliotecas de su panel.
+Necesitas conexión a Internet para descargar las dependencias que falten.
+
+[Descargar el instalador de Memory 1.0.0rc2 (.deb)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys-memory_1.0.0~rc2_all.deb)
+
+1. Pulsa **Instalar** en Discover o en el gestor de aplicaciones y confirma la contraseña que pida el sistema.
+2. Busca **SynapSyS-MemorY — Administración** en el menú de aplicaciones y ábrelo.
+3. En el asistente, elige el arranque automático y las consultas con aprobación, y pulsa **Activar Memory**.
+
+El panel se abrirá con una base vacía. Memory continúa funcionando cuando cierras la ventana.
+En una instalación ya configurada se abre el panel habitual.
+
+El instalador usa las bibliotecas de Python y Qt de la distribución. Para otras distribuciones
+Linux o para usar la CLI en Windows, puedes instalar el paquete de Python que aparece a continuación.
+
+## Paquete de Python
+
+[Descargar el paquete de instalación 1.0.0rc2 (.whl)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys_memory-1.0.0rc2-py3-none-any.whl) · [Ver la publicación en GitHub](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc2)
 
 Elige tu plataforma a continuación. Los comandos descargan el mismo paquete e instalan el programa en un entorno virtual privado. Si prefieres instalar desde el código, tienes también el ZIP y los comandos de Git al final de esta guía.
 
@@ -24,7 +42,7 @@ Necesitas Python 3.11 o posterior con el módulo `venv` y una compilación de SQ
 (umask 077 && mkdir -p "$HOME/.local/opt/synapsys-memory")
 cd "$HOME/.local/opt/synapsys-memory"
 python3 -m venv .venv
-.venv/bin/python -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
+.venv/bin/python -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys_memory-1.0.0rc2-py3-none-any.whl'
 ```
 
 Para guardar un recuerdo de ejemplo y recuperarlo en una segunda ejecución, usa el mismo espacio y proyecto en ambos comandos.
@@ -49,7 +67,7 @@ $programa = Join-Path $env:LOCALAPPDATA 'Programs\SynapSyS-MemorY'
 $null = New-Item -ItemType Directory -Force -Path $programa
 Set-Location -LiteralPath $programa
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
+.\.venv\Scripts\python.exe -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys_memory-1.0.0rc2-py3-none-any.whl'
 ```
 
 Guarda la base de ejemplo en el perfil local, en una unidad NTFS con permisos privados heredables. Los comandos siguientes preparan la carpeta en el primer uso y dejan intactos los permisos de cualquier carpeta existente.
@@ -75,7 +93,7 @@ El panel de Linux muestra los recuerdos administrados por el broker. Si acabas d
 Desde la carpeta del entorno virtual, instala el extra `panel` y abre la ventana. El extra incluye las bibliotecas Qt de PySide6.
 
 ```bash
-.venv/bin/python -m pip install 'synapsys-memory[panel] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
+.venv/bin/python -m pip install 'synapsys-memory[panel] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys_memory-1.0.0rc2-py3-none-any.whl'
 .venv/bin/synapsys-memory-panel
 ```
 
@@ -104,17 +122,17 @@ El broker es el servicio Linux que conserva los recuerdos administrados en `~/.l
 Para instalar el adaptador MCP en el entorno Linux de esta guía, ejecuta el siguiente comando.
 
 ```bash
-.venv/bin/python -m pip install 'synapsys-memory[mcp] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
+.venv/bin/python -m pip install 'synapsys-memory[mcp] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys_memory-1.0.0rc2-py3-none-any.whl'
 ```
 
 Las bases, los tokens y las copias de seguridad se guardan fuera del repositorio. La operación administrativa `backup` copia la base completa. Si conectas un asistente que usa un proveedor externo, ese asistente puede enviarle el contenido recuperado.
 
 ## Instalar desde el código
 
-Descarga y descomprime el código de la candidata, o clona esa revisión con Git. [Descargar el código fuente en ZIP](https://github.com/Frosst43/SynapSyS-MemorY/archive/refs/tags/v1.0.0rc1.zip)
+Descarga y descomprime el código de la candidata, o clona esa revisión con Git. [Descargar el código fuente en ZIP](https://github.com/Frosst43/SynapSyS-MemorY/archive/refs/tags/v1.0.0rc2.zip)
 
 ```sh
-git clone --branch v1.0.0rc1 --depth 1 https://github.com/Frosst43/SynapSyS-MemorY.git
+git clone --branch v1.0.0rc2 --depth 1 https://github.com/Frosst43/SynapSyS-MemorY.git
 cd SynapSyS-MemorY
 ```
 

@@ -601,6 +601,12 @@ def main(argv=None):
     application = QApplication.instance() or QApplication([sys.argv[0]])
     application.setDesktopFileName('org.synapsys.MemoryPanel')
     application.setWindowIcon(QIcon(str(Path(__file__).with_name('assets') / 'org.synapsys.MemoryPanel.png')))
+    if not any(paths):
+        from .setup_wizard import SetupDialog, needs_setup
+        if needs_setup():
+            dialog = SetupDialog()
+            if dialog.exec() != SetupDialog.DialogCode.Accepted:
+                return 0
     factory = (lambda: PanelClient(*paths)) if all(paths) else PanelClient.default
     uid = os.geteuid()
     runtime = Path(f'/run/user/{uid}')
