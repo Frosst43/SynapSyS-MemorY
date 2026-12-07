@@ -25,8 +25,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install system libraries for headless Qt
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0
+      - name: Install headless Qt libraries and sandbox runtime
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 bubblewrap python3-venv
       - name: Install MCP adapter and desktop panel
         run: python -m pip install -e '.[mcp,panel]'
       - name: Verify the Qt runtime

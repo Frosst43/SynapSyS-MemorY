@@ -18,6 +18,7 @@ from threading import BoundedSemaphore, Thread
 
 from .secureio import strict_json_loads
 
+_PACKAGE_ROOT = Path(__file__).resolve(strict=True).parent.parent
 LOOPBACK = "127.0.0.1"
 RUNTIME_PORT = 11434
 SANDBOX_SOCKET = "/run/synapsys-runtime.sock"
@@ -68,6 +69,13 @@ def _chat_body(raw: bytes, model: str) -> bytes:
     if not isinstance(value, dict) or value.get("model") != model or set(value) - _CHAT_FIELDS:
         raise ValueError("Chat request outside runtime policy")
     messages = value.get("messages")
+    # Hermes can repeat assistant reasoning under two equivalent field names.
+    if isinstance(messages, list):
+        for item in messages:
+            if (isinstance(item, dict) and item.get('role') == 'assistant'
+                    and isinstance(item.get('reasoning'), str)
+                    and item['reasoning'] == item.get('reasoning_content')):
+                del item['reasoning']
     if not isinstance(messages, list) or not messages or any(
         not isinstance(item, dict) or set(item) - _MESSAGE_FIELDS
         or item.get("role") not in ("system", "developer", "user", "assistant", "tool")
@@ -216,7 +224,10 @@ class RuntimeBridge:
         if os.path.lexists(self.path):
             raise FileExistsError("El socket de runtime de esta sesión ya existe")
         self.process = subprocess.Popen(
-            [sys.executable, "-IB", "-m", __name__, "host", str(self.path), str(self.port), self.model],
+            [sys.executable, "-IB", "-c",
+             "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));"
+             "runpy.run_module('synapsys_memory.runtime_bridge',run_name='__main__')",
+             str(_PACKAGE_ROOT), "host", str(self.path), str(self.port), self.model],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             close_fds=True, umask=0o077, env={"PATH": os.defpath, "LANG": "C.UTF-8"},
         )
