@@ -116,12 +116,13 @@ def read_approved_bodies(path: str | Path, *, space: str, project: str,
         return []
     path = canonical_path(path)
     try:
-        _private_stat(path.lstat())
+        _private_stat(path.lstat(), path=path)
     except FileNotFoundError:
         return []
     for suffix in ("-wal", "-shm", "-journal"):
         try:
-            _private_stat(Path(str(path) + suffix).lstat())
+            sidecar = Path(str(path) + suffix)
+            _private_stat(sidecar.lstat(), path=sidecar)
         except FileNotFoundError:
             pass
     # Find candidate rowids with FTS, then rank only live rows in this scope.
