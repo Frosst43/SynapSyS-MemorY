@@ -313,6 +313,7 @@ class BrokerDaemon:
         if self._servers:
             raise RuntimeError("Broker ya iniciado")
         self._stopping = False
+        self._instance_id = secrets.token_hex(16)
         paths = [self.client_socket, self.admin_socket]
         for p in paths:
             if p.exists() or p.is_symlink():
@@ -460,6 +461,13 @@ class BrokerDaemon:
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Invalid cross-query admin fields")
                 return self._cross.admin(action, args)
+            if action == "capabilities":
+                if args or set(msg) != {"admin_key", "action", "args"}:
+                    raise ValueError("Solicitud de capacidades no válida")
+                return {"protocol": 1, "instance": self._instance_id,
+                        "features": ["project-grants", "session-revocation",
+                                                     "peer-uid", "one-shot-cross-query"],
+                        "cross_query_mode": self._cross.policy.mode}
             if action == "grant":
                 session = _scope(args["session"], "session")
                 if session in self._sessions:

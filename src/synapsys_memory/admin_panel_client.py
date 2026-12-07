@@ -56,6 +56,27 @@ def _fingerprint(path):
     return tuple(fingerprints)
 
 
+def owner_rpc(db_path, admin_socket, admin_key_file, action, **args):
+    """Authenticate the local broker on the same connection that carries the command."""
+    db_path = Path(db_path).expanduser().absolute()
+    with _connect(admin_socket, admin=True) as sock:
+        # Authenticate this exact connection before disclosing the admin key
+        # or any request fields. A stale service/data socket cannot pass.
+        if not hasattr(socket, "SO_PEERCRED"):
+            raise PermissionError("Identidad del servicio no disponible")
+        cred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        pid, uid, _gid = struct.unpack("3i", cred)
+        if uid != os.geteuid() or pid < 1:
+            raise PermissionError("Servicio no verificado")
+        key = read_admin_key_file(admin_key_file)
+        nonce = secrets.token_hex(32)
+        actual = _exchange(sock, _encoded_request({"panel_hello": nonce}))
+        expected = _panel_proof(hashlib.sha256(key.encode()).digest(), nonce, pid, db_path)
+        if not isinstance(actual, str) or not hmac.compare_digest(expected, actual):
+            raise PermissionError("Servicio, ruta de almacenamiento o clave no verificados")
+        return _exchange(sock, _encoded_request({"admin_key": key, "action": action, "args": args}))
+
+
 class PanelClient:
     def __init__(self, db_path, admin_socket, admin_key_file, *, data_socket=None):
         self.db_path = Path(db_path).expanduser().absolute()
@@ -79,22 +100,7 @@ class PanelClient:
                    config / "synapsys-memory/broker-admin.key")
 
     def _rpc(self, action, **args):
-        with _connect(self.admin_socket, admin=True) as sock:
-            # Authenticate this exact connection before disclosing the admin key
-            # or any request fields. A stale service/data socket cannot pass.
-            if not hasattr(socket, "SO_PEERCRED"):
-                raise PermissionError("Identidad del servicio no disponible")
-            cred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-            pid, uid, _gid = struct.unpack("3i", cred)
-            if uid != os.geteuid() or pid < 1:
-                raise PermissionError("Servicio no verificado")
-            key = read_admin_key_file(self.admin_key_file)
-            nonce = secrets.token_hex(32)
-            actual = _exchange(sock, _encoded_request({"panel_hello": nonce}))
-            expected = _panel_proof(hashlib.sha256(key.encode()).digest(), nonce, pid, self.db_path)
-            if not isinstance(actual, str) or not hmac.compare_digest(expected, actual):
-                raise PermissionError("Servicio, ruta de almacenamiento o clave no verificados")
-            return _exchange(sock, _encoded_request({"admin_key": key, "action": action, "args": args}))
+        return owner_rpc(self.db_path, self.admin_socket, self.admin_key_file, action, **args)
 
     def _discard_snapshot(self):
         self._offline.close()
