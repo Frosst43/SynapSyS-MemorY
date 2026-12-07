@@ -90,6 +90,20 @@ class StoreTests(unittest.TestCase):
             self.db.update(uid, body="Segunda", title="B")
         self.assertEqual("Primera", self.db.get(uid)["body"])
 
+    def test_update_preserves_omitted_metadata(self):
+        uid = self.db.remember("Dato inicial", title="Meta",
+                               tags=["alpha"], importance=2)["memory"]["id"]
+        updated = self.db.update(uid, body="Dato corregido", title="Meta")
+        self.assertEqual(["alpha"], updated["tags"])
+        self.assertEqual(2, updated["importance"])
+        self.assertEqual(2, updated["revision"])
+        changed = self.db.update(uid, body="Dato corregido v2", title="Meta",
+                                 tags=["beta", "gamma"], importance=5,
+                                 expected_revision=2)
+        self.assertEqual(["beta", "gamma"], changed["tags"])
+        self.assertEqual(5, changed["importance"])
+        self.assertEqual(3, changed["revision"])
+
     def test_ttl_expiration(self):
         with patch("synapsys_memory.store._now_ms", return_value=1_000_000):
             uid = self.db.remember("Temporal", ttl_days=1)["memory"]["id"]

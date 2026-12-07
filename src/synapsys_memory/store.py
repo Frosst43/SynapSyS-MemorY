@@ -16,6 +16,16 @@ import threading
 import time
 from typing import Any
 from uuid import uuid4
+from contextlib import contextmanager, closing
+
+from .secureio import canonical_path, reserve_private, _private_stat, _sqlite_directory
+
+SCHEMA_VERSION = 2
+
+
+class MemoryConflictError(RuntimeError):
+    """Version del recuerdo cambiada desde la ultima lectura del cliente."""
+
 
 KINDS = frozenset({"fact", "decision", "preference", "episode", "summary", "task"})
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
@@ -82,10 +92,70 @@ def _public(row: sqlite3.Row) -> dict[str, Any]:
         "tags": json.loads(row["tags_json"]),
         "source": row["source"],
         "importance": row["importance"],
+        "revision": row["revision"],
         "created_ms": row["created_ms"],
         "updated_ms": row["updated_ms"],
         "expires_ms": row["expires_ms"],
     }
+
+
+def read_approved_bodies(path: str | Path, *, space: str, project: str,
+                         query: str, limit: int) -> list[str]:
+    """Trusted broker only, after consumption of the approved one-shot request.
+
+    No schema creation, migration, write or audit-row mutation. SQLite's WAL
+    machinery may access sidecars; the connection itself is strictly read-only.
+    An uninitialized database is not created by this operation.
+    """
+    space = _scope(space, "space")
+    project = _scope(project, "project")
+    query = _text(query, "query", 500)
+    _validate_limit(limit, 5)
+    terms = list(dict.fromkeys([word for word in _WORD.findall(query) if len(word) >= 2][:12]))
+    if not terms:
+        return []
+    path = canonical_path(path)
+    try:
+        _sqlite_directory(path.parent, create=False)
+        _private_stat(path.lstat(), path=path)
+    except FileNotFoundError:
+        return []
+    for suffix in ("-wal", "-shm", "-journal"):
+        try:
+            sidecar = Path(str(path) + suffix)
+            _private_stat(sidecar.lstat(), path=sidecar)
+        except FileNotFoundError:
+            pass
+    # Find candidate rowids with FTS, then rank only live rows in this scope.
+    # Neither global BM25 statistics nor a GROUP BY of all matches is needed.
+    # Each placeholder below receives a quoted term, never SQL from the client.
+    probe = "EXISTS (SELECT 1 FROM memory_fts WHERE rowid=m.row_id AND memory_fts MATCH ?)"
+    matches = " + ".join([probe] * len(terms))
+    phrases = ['"' + word + '"' for word in terms]  # _WORD yields only word characters.
+    sql = f"""
+        SELECT m.body, m.expires_ms FROM memory_fts
+        JOIN memories AS m ON m.row_id=memory_fts.rowid
+        WHERE memory_fts MATCH ? AND m.space=? AND m.project=?
+          AND (m.expires_ms IS NULL OR m.expires_ms > ?)
+        ORDER BY ({matches}) DESC, m.importance DESC, m.updated_ms DESC, m.row_id ASC
+        LIMIT ?
+    """
+    deadline = time.monotonic() + 2.0
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+        db.row_factory = sqlite3.Row
+        db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+            raise RuntimeError("Initialize/migrate the database with normal broker operations first")
+        params = (" OR ".join(phrases), space, project, _now_ms(), *phrases, limit)
+        rows = db.execute(sql, params).fetchall()
+    # SQLite's callback cannot interrupt every blocking operation. Refuse a
+    # late result even when a short statement never invoked the callback.
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Approved search timed out")
+    finished_ms = _now_ms()
+    return [row["body"][:2000] for row in rows
+            if row["expires_ms"] is None or row["expires_ms"] > finished_ms]
 
 
 class MemoryStore:
@@ -101,31 +171,70 @@ class MemoryStore:
         *,
         space: str = "personal",
         project: str = "",
+        actor: str = "local",
     ) -> None:
+        self.actor = _scope(actor, "actor")
         self.space = _scope(space, "space")
         self.project = _scope(project, "project", optional=True)
         self.path = Path(path or os.environ.get("SYMEM_DB", _DEFAULT_DB)).expanduser()
         if str(self.path) == ":memory:":
             raise ValueError("Se requiere una base persistente; use un archivo SQLite")
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if os.name == "posix" and self.path.parent.name == "synapsys-memory":
-            os.chmod(self.path.parent, 0o700)
+        self.path = reserve_private(self.path)
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, timeout=5, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
-        if os.name == "posix":
-            os.chmod(self.path, 0o600)
+        try:
+            with self._lock:
+                version = int(self._db.execute("PRAGMA user_version").fetchone()[0])
+                if version > SCHEMA_VERSION:
+                    raise RuntimeError(f"Base version {version} mas nueva que el codigo {SCHEMA_VERSION}")
+                self._db.execute("PRAGMA busy_timeout=5000")
+                self._configure_wal()
+                self._db.execute("PRAGMA synchronous=FULL")
+                self._db.execute("PRAGMA secure_delete=ON")
+                self._db.execute("PRAGMA foreign_keys=ON")
+                # Schema DDL and revision marker commit atomically. Serialize
+                # first-open migrations across processes before checking version.
+                with self._transaction():
+                    self._create_schema()
+                    self._migrate()
+        except BaseException:
+            self._db.close()  # No filtrar descriptores si falla el inicio o migracion.
+            raise
+
+    def _configure_wal(self) -> None:
+        # The first journal-mode switch may report SQLITE_BUSY even when the
+        # connection busy timeout is set. Retry only this idempotent PRAGMA,
+        # never replay application writes or failed migrations.
+        deadline = time.monotonic() + 5.0
+        while True:
+            try:
+                self._db.execute("PRAGMA journal_mode=WAL")
+                return
+            except sqlite3.OperationalError as exc:
+                code = getattr(exc, "sqlite_errorcode", 0) & 0xff
+                if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.01)
+
+    @contextmanager
+    def _transaction(self):
         with self._lock:
-            self._db.execute("PRAGMA busy_timeout=5000")
-            self._db.execute("PRAGMA journal_mode=WAL")
-            self._db.execute("PRAGMA synchronous=NORMAL")
-            self._db.execute("PRAGMA secure_delete=ON")
-            self._db.execute("PRAGMA foreign_keys=ON")
-            self._create_schema()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                yield
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()
+                raise
 
     def _create_schema(self) -> None:
-        with self._db:
-            self._db.executescript("""
+        # executescript() would commit an outer transaction; execute complete
+        # statements individually, including complete CREATE TRIGGER bodies.
+        new_fts = self._db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='memory_fts'"
+        ).fetchone() is None
+        schema = """
                 CREATE TABLE IF NOT EXISTS memories (
                     row_id INTEGER PRIMARY KEY,
                     uid TEXT NOT NULL UNIQUE,
@@ -166,7 +275,70 @@ class MemoryStore:
                     INSERT INTO memory_fts(rowid, title, body, tags_json)
                     VALUES(new.row_id, new.title, new.body, new.tags_json);
                 END;
+            """
+        statement = ""
+        for line in schema.splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                self._db.execute(statement)
+                statement = ""
+        if new_fts:
+            self._db.execute("INSERT INTO memory_fts(memory_fts) VALUES('rebuild')")
+
+
+    def _migrate(self) -> None:
+        """Actualizacion no destructiva v0.1 (user_version=0) -> v0.2.
+
+        Mantiene las tablas y registros anteriores. Nuevos eventos auditables
+        no incluyen el cuerpo, para no resucitar contenido tras un borrado.
+        """
+        version = int(self._db.execute("PRAGMA user_version").fetchone()[0])
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(f"Base version {version} mas nueva que el codigo {SCHEMA_VERSION}")
+        if version < 2:
+            columns = {row[1] for row in self._db.execute("PRAGMA table_info(memories)")}
+            if "revision" not in columns:
+                self._db.execute("ALTER TABLE memories ADD COLUMN revision INTEGER NOT NULL DEFAULT 1")
+            self._db.execute("""
+                CREATE TABLE IF NOT EXISTS memory_events (
+                    event_id INTEGER PRIMARY KEY,
+                    uid TEXT NOT NULL,
+                    space TEXT NOT NULL,
+                    project TEXT NOT NULL,
+                    action TEXT NOT NULL CHECK(action IN ('create','update','delete')),
+                    revision INTEGER NOT NULL,
+                    actor TEXT NOT NULL,
+                    occurred_ms INTEGER NOT NULL
+                )
             """)
+            self._db.execute("""
+                CREATE INDEX IF NOT EXISTS idx_memory_events_scope
+                ON memory_events(space, project, uid, event_id)
+            """)
+            self._db.execute("PRAGMA user_version=2")
+
+    def _audit(self, uid: str, action: str, revision: int) -> None:
+        self._db.execute("""
+            INSERT INTO memory_events(uid, space, project, action, revision, actor, occurred_ms)
+            VALUES(?,?,?,?,?,?,?)
+        """, (uid, self.space, self.project, action, revision, self.actor, _now_ms()))
+
+    def audit(self, uid: str, *, limit: int = 50) -> list[dict[str, Any]]:
+        """Registro de cambios de una memoria; deliberadamente sin contenido."""
+        uid = _text(uid, "id", 100)
+        _validate_limit(limit)
+        with self._lock:
+            rows = self._db.execute("""
+                SELECT uid, action, revision, actor, occurred_ms FROM memory_events
+                WHERE uid=? AND space=? AND project=?
+                ORDER BY event_id DESC LIMIT ?
+            """, (uid, self.space, self.project, limit)).fetchall()
+        return [dict(row) for row in rows]
+
+    def check_integrity(self) -> bool:
+        """Comprobacion basica de SQLite; no comprueba el indice FTS externo."""
+        with self._lock:
+            return self._db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
 
     def __enter__(self) -> "MemoryStore":
         return self
@@ -206,7 +378,7 @@ class MemoryStore:
         now = _now_ms()
         fingerprint = self._fingerprint(kind, title, body)
         uid = str(uuid4())
-        with self._lock, self._db:
+        with self._transaction():
             # Una expiracion no impide volver a guardar explicitamente el mismo dato.
             self._db.execute("""
                 DELETE FROM memories WHERE space=? AND project=? AND fingerprint=?
@@ -224,6 +396,8 @@ class MemoryStore:
                 importance, now, now, _expiry(ttl_days, now), fingerprint,
             ))
             created = cursor.rowcount == 1
+            if created:
+                self._audit(uid, "create", 1)
             actual = self.get(uid) if created else _public(self._db.execute(
                 "SELECT * FROM memories WHERE space=? AND project=? AND fingerprint=?",
                 (self.space, self.project, fingerprint),
@@ -240,14 +414,29 @@ class MemoryStore:
             """, (uid, self.space, self.project, _now_ms())).fetchone()
             return _public(row) if row is not None else None
 
-    def forget(self, uid: str) -> bool:
+    def forget(self, uid: str, *, expected_revision: int | None = None) -> bool:
         uid = _text(uid, "id", 100)
-        with self._lock, self._db:
-            cursor = self._db.execute(
-                "DELETE FROM memories WHERE uid=? AND space=? AND project=?",
+        if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 1):
+            raise ValueError("expected_revision debe ser un entero positivo")
+        with self._transaction():
+            # Expiry hides a record from retrieval, not from explicit erasure.
+            row = self._db.execute(
+                "SELECT * FROM memories WHERE uid=? AND space=? AND project=?",
                 (uid, self.space, self.project),
+            ).fetchone()
+            current = _public(row) if row is not None else None
+            if current is None:
+                return False
+            if expected_revision is not None and current["revision"] != expected_revision:
+                raise MemoryConflictError("Revision distinta; recupera de nuevo el recuerdo")
+            cursor = self._db.execute(
+                "DELETE FROM memories WHERE uid=? AND space=? AND project=? AND revision=?",
+                (uid, self.space, self.project, current["revision"]),
             )
-            return cursor.rowcount == 1
+            if cursor.rowcount == 1:
+                self._audit(uid, "delete", current["revision"])
+                return True
+            raise MemoryConflictError("Cambio concurrente; reintenta tras recuperar")
 
     def update(
         self,
@@ -257,6 +446,7 @@ class MemoryStore:
         title: str = "",
         importance: int | None = None,
         tags: list[str] | None = None,
+        expected_revision: int | None = None,
     ) -> dict[str, Any] | None:
         uid = _text(uid, "id", 100)
         body = _text(body, "body", 20_000)
@@ -265,24 +455,32 @@ class MemoryStore:
         title = _text(title, "title", 160) if title.strip() else body[:100].splitlines()[0]
         if importance is not None and (type(importance) is not int or not 1 <= importance <= 5):
             raise ValueError("importance debe estar entre 1 y 5")
-        with self._lock, self._db:
+        if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 1):
+            raise ValueError("expected_revision debe ser un entero positivo")
+        with self._transaction():
             current = self.get(uid)
             if current is None:
                 return None
+            if expected_revision is not None and current["revision"] != expected_revision:
+                raise MemoryConflictError("Revision distinta; recupera de nuevo el recuerdo")
             tags_json = json.dumps(_tags(tags) if tags is not None else current["tags"], ensure_ascii=False)
             fingerprint = self._fingerprint(current["kind"], title, body)
             try:
                 self._db.execute("""
                     UPDATE memories SET body=?, title=?, tags_json=?, importance=?,
-                        updated_ms=?, fingerprint=?
-                    WHERE uid=? AND space=? AND project=?
+                        updated_ms=?, fingerprint=?, revision=revision+1
+                    WHERE uid=? AND space=? AND project=? AND revision=?
                 """, (
                     body, title, tags_json,
                     current["importance"] if importance is None else importance,
-                    _now_ms(), fingerprint, uid, self.space, self.project,
+                    max(_now_ms(), current["updated_ms"] + 1), fingerprint, uid, self.space, self.project,
+                    current["revision"],
                 ))
+                if self._db.execute("SELECT changes()").fetchone()[0] != 1:
+                    raise MemoryConflictError("Cambio concurrente; reintenta tras recuperar")
             except sqlite3.IntegrityError as error:
                 raise ValueError("Ya existe una memoria identica en este espacio") from error
+            self._audit(uid, "update", current["revision"] + 1)
             return self.get(uid)
 
     def list_recent(self, *, limit: int = 20, kind: str | None = None) -> list[dict[str, Any]]:
@@ -318,7 +516,7 @@ class MemoryStore:
                 WHERE memory_fts MATCH ?
                   AND m.space=? AND m.project=?
                   AND (m.expires_ms IS NULL OR m.expires_ms > ?)
-                ORDER BY lexical_rank ASC
+                ORDER BY lexical_rank ASC, m.row_id ASC
                 LIMIT ?
             """, (match, self.space, self.project, now, max(40, limit * 5))).fetchall()
         candidates = []
@@ -359,14 +557,29 @@ class MemoryStore:
         }
 
     def backup(self, destination: str | Path) -> str:
+        """Create a consistent, private, non-overwriting backup of the whole DB.
+
+        This is a trusted local administrator operation, NOT a per-project
+        export. It is deliberately never exposed by the client broker or MCP.
+        """
         dest = Path(destination).expanduser()
         if dest.resolve() == self.path.resolve():
             raise ValueError("El destino del respaldo debe ser diferente de la base de datos")
-        if dest.exists():
-            raise ValueError("El destino del respaldo ya existe; elija otra ruta")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, sqlite3.connect(dest) as target:
-            self._db.backup(target)
-        if os.name == "posix":
-            os.chmod(dest, 0o600)
+        dest = reserve_private(dest, exclusive=True)
+        identity = dest.stat()
+        try:
+            with self._lock, closing(sqlite3.connect(dest)) as target:
+                target.execute("PRAGMA synchronous=FULL")
+                self._db.backup(target)
+                if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise RuntimeError("Backup integrity check failed")
+        except BaseException:
+            # Do not remove a destination replaced by another process.
+            try:
+                now = dest.lstat()
+                if (now.st_dev, now.st_ino) == (identity.st_dev, identity.st_ino):
+                    dest.unlink()
+            except FileNotFoundError:
+                pass
+            raise
         return str(dest)

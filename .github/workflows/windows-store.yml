@@ -1,0 +1,46 @@
+name: Windows SQLite engine
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  store:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python: ['3.11', '3.13']
+    env:
+      PYTHONPATH: src
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Create a private, inheritable NTFS test directory
+        shell: pwsh
+        run: |
+          $private = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("symem-" + [Guid]::NewGuid()))
+          $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+          $acl = [System.Security.AccessControl.DirectorySecurity]::new()
+          $acl.SetOwner($sid)
+          $acl.SetAccessRuleProtection($true, $false)
+          $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+              $sid, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')
+          $acl.AddAccessRule($rule)
+          Set-Acl -LiteralPath $private.FullName -AclObject $acl
+          "TMP=$($private.FullName)" >> $env:GITHUB_ENV
+          "TEMP=$($private.FullName)" >> $env:GITHUB_ENV
+      - name: Engine, CLI, backup and Windows ACL contracts
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p test_store.py -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest discover -s tests -p test_store_portability.py -v
+          exit $LASTEXITCODE

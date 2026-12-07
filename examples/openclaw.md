@@ -1,33 +1,18 @@
-# OpenClaw: integracion pendiente de prueba en una instalacion real
+# OpenClaw: integracion real pendiente
 
-OpenClaw dispone de un gestor MCP para definiciones salientes y soporte de
-herramientas MCP mediante sus mecanismos de integracion. La configuracion
-concreta depende de la version y no debe inventarse ni instalarse a ciegas.
+Ver [contrato de los ejemplos](README.md). No sustituir automaticamente la
+memoria nativa del cliente ni importar conversaciones sin autorizacion.
 
-Preparacion comun:
+El adaptador de SynapSyS-MemorY se ejecuta mediante stdio:
 
-```bash
-cd /RUTA/AL/REPO
-.venv/bin/python -m pip install -e '.[mcp]'
-SYMEM_SPACE=shared SYMEM_PROJECT=demo .venv/bin/synapsys-memory-mcp
-```
+- Comando: ruta absoluta al runtime autorizado `synapsys-memory-mcp`.
+- `SYMEM_BROKER_SOCKET`: socket Unix de datos, nunca el socket admin.
+- `SYMEM_SESSION_TOKEN_FILE`: archivo privado de una concesion de proyecto.
 
-Ese ultimo comando queda esperando el handshake por stdio: no es una terminal
-interactiva. En una version de OpenClaw que admita servidores MCP salientes,
-registre el servidor con la ruta absoluta (sin ejecutar aun capturas automaticas):
+El proyecto, derechos y UID se deciden en el broker. Las variables de entorno
+`SYMEM_PROJECT` o `SYMEM_RIGHTS` no los amplian. Configurar el transporte segun
+la documentacion de la version de OpenClaw realmente instalada; esta revision
+no ha probado la aplicacion real ni habilita captura automatica.
 
-```bash
-openclaw mcp add synapsys-memory \
-  --command /RUTA/AL/REPO/.venv/bin/synapsys-memory-mcp \
-  --env SYMEM_SPACE=shared \
-  --env SYMEM_PROJECT=demo
-openclaw mcp doctor synapsys-memory --probe
-```
-
-El ultimo comando comprueba una conexion real. Antes de habilitar herramientas
-para todos los agentes, revise los permisos de escritura y borrado.
-
-Ver la documentacion oficial actual: https://docs.openclaw.ai/mcp
-
-**Estado**: servidor MCP implementado en el repo, compatibilidad real con
-OpenClaw aun no probada. No se ha tocado ninguna configuracion del usuario.
+No introducir la clave administrativa en la configuracion del agente. El
+launcher/sandbox y acceso al modelo son gates pendientes para v1 estable.

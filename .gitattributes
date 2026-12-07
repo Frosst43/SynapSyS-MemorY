@@ -1,0 +1,2 @@
+# A blank context line in a unified diff carries one literal space.
+src/synapsys_memory/integrations/*.patch whitespace=-blank-at-eol

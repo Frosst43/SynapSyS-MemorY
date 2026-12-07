@@ -1,0 +1,150 @@
+"""Administracion local del broker, sin modelos ni acceso a Internet."""
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+import threading
+
+from .broker import BrokerDaemon, admin_request
+from .cross_query import CrossQueryPolicy
+from .secureio import read_private
+
+_BASE = Path.home() / ".local" / "state" / "synapsys-memory"
+
+
+def read_admin_key_file(path: Path) -> str:
+    try:
+        key = read_private(path, limit=4096).decode("utf-8").rstrip("\r\n")
+    except UnicodeDecodeError as exc:
+        raise ValueError("El archivo de clave administrativa debe ser texto UTF-8") from exc
+    if len(key) < 48:
+        raise ValueError("--admin-key-file debe contener al menos 48 caracteres")
+    return key
+
+
+def _cross_view(value: dict) -> dict:
+    # ASCII JSON escapes *all* C0/C1, ESC, Unicode bidi controls and separators.
+    # Preserve the exact query rather than normalizing/removing characters.
+    view = {k: v for k, v in value.items() if k != "review_digest"}
+    if "expires_at" in view:
+        view["expires_at_utc"] = datetime.fromtimestamp(
+            view["expires_at"], tz=timezone.utc).isoformat()
+    return view
+
+
+def _cross_command(args, key: str) -> int:
+    action = args.command.replace("-", "_")
+    if action == "cross_query_list":
+        entries = admin_request(args.admin_socket, key, action)
+        print(json.dumps([_cross_view(item) for item in entries], ensure_ascii=True, indent=2))
+        return 0
+    request_id = args.request_id
+    if action == "cross_query_approve":
+        # No --yes, pipe, chat confirmation or environment flag. The terminal
+        # must be the owner's trusted terminal, inaccessible to the agent.
+        if (not sys.stdin.isatty() or not sys.stdout.isatty()
+                or not os.path.sameopenfile(sys.stdin.fileno(), sys.stdout.fileno())):
+            raise PermissionError("La aprobacion requiere una misma terminal administrativa para leer y confirmar")
+        review = admin_request(args.admin_socket, key, "cross_query_show", request_id=request_id)
+        if review["state"] != "pending":
+            raise PermissionError("La peticion ya no esta pendiente")
+        print("Origen (source_project) -> destino (recipient_project); consulta y limites exactos:")
+        print(json.dumps(_cross_view(review), ensure_ascii=True, indent=2))
+        if review.get("policy_mode") == "owner-approved":
+            print("AVISO: esta consulta puede cruzar raices. Comprueba el proyecto fuente y el receptor.")
+        print("Se entregan prefijos del cuerpo, incluso si solo coincide el titulo o una etiqueta.")
+        print("AVISO: lo entregado puede permanecer en el chat receptor incluso tras revocar.")
+        print("Una sola busqueda, sin ampliar permisos ni acceso a archivos.")
+        confirmation = "APPROVE " + review["request_id"]
+        try:
+            answer = input("Escribe exactamente " + confirmation + " para aprobar: ")
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer != confirmation:
+            print("No aprobado; no se ha cambiado el estado.")
+            return 1
+        result = admin_request(args.admin_socket, key, action, request_id=request_id,
+                               review_digest=review["review_digest"])
+    else:
+        result = admin_request(args.admin_socket, key, action, request_id=request_id)
+    print(json.dumps(result, ensure_ascii=True, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="synapsys-memory-broker")
+    parser.add_argument("--socket", type=Path, default=_BASE / "data.sock")
+    parser.add_argument("--admin-socket", type=Path, default=_BASE / "admin.sock")
+    parser.add_argument("--admin-key-file", type=Path, help="Archivo privado con la clave administrativa")
+    sub = parser.add_subparsers(dest="command", required=True)
+    serve = sub.add_parser("serve", help="Servidor local propietario de SQLite")
+    serve.add_argument("--db", type=Path, default=_BASE / "memory.sqlite3")
+    serve.add_argument("--client-gid", type=int, default=None, help="GID autorizado para socket de datos")
+    serve.add_argument("--cross-query-mode", choices=("registered", "owner-approved"),
+                       default="registered", help="Pares registrados o cualquier proyecto del mismo espacio "
+                       "con aprobacion individual, incluso entre raices")
+    serve.add_argument("--cross-query-policy", type=Path,
+                       help="Solo para registered: registro privado de raices y relaciones")
+    sub.add_parser("cross-query-list", help="Peticiones pendientes y aprobadas sin consumir")
+    for cmd in ("cross-query-approve", "cross-query-deny", "cross-query-cancel"):
+        sub.add_parser(cmd).add_argument("request_id")
+    for cmd in ("grant", "switch", "revoke", "sessions"):
+        subp = sub.add_parser(cmd)
+        if cmd in ("grant", "switch", "revoke"):
+            subp.add_argument("--session", required=True)
+        if cmd in ("grant", "switch"):
+            subp.add_argument("--client", required=True)
+            subp.add_argument("--space", required=True)
+            subp.add_argument("--project", required=True)
+            subp.add_argument("--rights", default="read")
+            subp.add_argument("--ttl-seconds", type=int, default=1800)
+            subp.add_argument("--peer-uid", type=int, default=None, help="UID Linux del ejecutor autorizado")
+    args = parser.parse_args(argv)
+    if (args.command == "serve" and args.cross_query_mode == "owner-approved"
+            and args.cross_query_policy is not None):
+        parser.error("--cross-query-policy es incompatible con --cross-query-mode owner-approved")
+    try:
+        if args.admin_key_file is None:
+            key = os.environ.get("SYMEM_ADMIN_KEY", "")
+            if len(key) < 48:
+                parser.error("SYMEM_ADMIN_KEY debe contener al menos 48 caracteres")
+        else:
+            key = read_admin_key_file(args.admin_key_file)
+
+        if args.command == "serve":
+            stopping = threading.Event()
+            def end(_sig, _frame):
+                stopping.set()
+            signal.signal(signal.SIGINT, end)
+            signal.signal(signal.SIGTERM, end)
+            cross_policy = None
+            if args.cross_query_mode == "owner-approved":
+                cross_policy = CrossQueryPolicy.owner_approved()
+            elif args.cross_query_policy is not None:
+                cross_policy = CrossQueryPolicy.from_file(args.cross_query_policy)
+            with BrokerDaemon(args.db, args.socket, args.admin_socket,
+                              admin_key=key, client_gid=args.client_gid,
+                              cross_query_policy=cross_policy):
+                print("Broker local activo (no exponer sockets ni clave a agentes no confiables)", file=sys.stderr)
+                stopping.wait()
+            return 0
+        if args.command.startswith("cross-query-"):
+            return _cross_command(args, key)
+        opts = {}
+        for key_name in ("session", "client", "space", "project", "rights", "ttl_seconds", "peer_uid"):
+            if hasattr(args, key_name):
+                opts[key_name] = getattr(args, key_name)
+        result = admin_request(args.admin_socket, key, args.command, **opts)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    except (ValueError, OSError, RuntimeError, PermissionError) as exc:
+        parser.exit(2, f"Error: {exc}\n")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

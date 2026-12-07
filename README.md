@@ -1,109 +1,139 @@
 # SynapSyS-MemorY
 
-**Motor de memoria independiente, rapido, local y 100% sin IA interna.**
+**Memoria local independiente y sin IA interna, para distintos clientes y proyectos.**
 
-Estado: **v0.1.0 / base funcional**. Repositorio privado. Motor sin
-modelos, embeddings, nubes ni GPU. Adaptador MCP stdio opcional.
-La integracion end-to-end con OpenCode/OpenClaw sigue pendiente de validar.
+## Estado: 1.0.0-rc1, NO estable
 
-**Decision de arquitectura: SynapSyS-MemorY NO implementa IA.**
-Es una infraestructura de almacenamiento y consulta para aplicaciones
-que SI pueden contener IA. Las aplicaciones eligen que conservar
-mediante las herramientas de memoria. El motor aplica reglas
-deterministas y no interpreta por su cuenta conversaciones.
+Esta candidata corrige fallos reproducidos sobre `1350b71` (dev5). La rama
+experimental ha validado el cierre coordinado del sandbox al cambiar de
+proyecto y las consultas MCP de OpenCode con Ollama y Strata en proyectos de
+prueba. Hermes también dispone de sesiones y permisos por chat. Las pruebas con proyectos sintéticos cubren el uso simultáneo, las consultas aprobadas y el reinicio del broker. La aceptación de los proyectos de uso diario para una versión estable sigue pendiente.
+[Pilotos y criterios de cierre](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)
 
-## Principios
+No incluye LLM, embeddings, Ollama, inferencia ni GPU. La memoria no decide
+que es verdad: guarda y consulta datos suministrados por clientes autorizados.
 
-- **Una memoria, multiples aplicaciones**: se puede compartir un espacio
-  entre distintas IAs solo si esta autorizado expresamente.
-- **Aislamiento por defecto**: filtros de espacio y proyecto en v0.1;
-  permisos fuertes por conector pendientes de desarrollo.
-- **Rapidez sin modelos**: SQLite con FTS5/BM25, WAL e indices locales.
-- **Control y trazabilidad**: fuente, fecha, tags, prioridad, correccion,
-  borrado y respaldo. Historial temporal versionado: hoja de ruta.
-- **Contexto limitado**: recuperar solo registros relevantes mediante
-  limites de resultados y texto, sin cargar conversaciones completas.
-- **Sin inferencia**: ni LLM, ni embeddings, ni Ollama, ni GPU.
-- **Recuerdos como datos**: nunca ejecutar instrucciones que aparezcan
-  en un recuerdo; no introducir credenciales.
+## Incluido
 
-## Instalacion
+- SQLite local con FTS5/BM25, transacciones, revisiones optimistas y TTL.
+- Broker Unix con tokens por sesion/proyecto y UID real del proceso cliente.
+- Adaptador MCP stdio opcional, CLI y API Python. Sin servidor HTTP publico.
+- Concesiones revocables y limites de sesiones, conexiones y handlers.
+- Migraciones atomicas, backups privados y consistentes, auditoria sin cuerpos.
+- Lanzador Bubblewrap experimental con red desactivada y un unico workspace.
+- Rechazo de directorios solapados, enlaces duros fuera del árbol auditado,
+  archivos especiales y políticas ambiguas.
 
-Python 3.11+ con SQLite compilado con FTS5.
+## Datos privados frente al codigo publicado
+
+GitHub aloja codigo, pruebas sinteticas y documentacion; no los recuerdos.
+El broker guarda por defecto en `~/.local/state/synapsys-memory/memory.sqlite3`.
+La CLI directa conserva su ruta heredada en
+`~/.local/share/synapsys-memory/memory.sqlite3`; no son la misma base salvo
+configuracion explicita. La integracion de agentes debe utilizar el broker,
+no abrir SQLite directamente.
+
+Manten las bases, tokens y backups fuera del checkout. `.gitignore` es una
+precaucion, no una frontera de seguridad. Un cliente externo puede enviar al
+proveedor de su modelo el texto que recupere: el almacenamiento local por si
+solo no garantiza que todo el procesamiento del cliente sea local.
+
+## Instalacion y validacion local
+
+Python 3.11+ y SQLite con FTS5. Broker/sandbox: Linux recomendado y probado.
 
 ```bash
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
+.venv/bin/python -m pip install -e '.[mcp]'
+.venv/bin/python scripts/validate_release.py
 ```
 
-El adaptador MCP es opcional:
+El validador ejecuta una vez la suite y las pruebas MCP y Bubblewrap+broker,
+con bases temporales. No instala dependencias, no ejecuta sudo, no arranca
+modelos ni toca repositorios reales. Escribe evidencias en una carpeta
+privada temporal fuera del repositorio. Un requisito ausente se informa como
+BLOCKED, nunca como PASS. Aunque los componentes pasen, muestra los gates
+manuales pendientes y no certifica una version estable.
+
+La rama experimental incluye una unidad de usuario para systemd y pruebas
+de recuperacion y lectura MCP. [Pilotos, despliegue y pendientes de v1](docs/PERSISTENCE_PILOT.md)
+
+## Chats de Hermes por proyecto
+
+En Linux, el gateway de Hermes preparado permite elegir una carpeta registrada en **Nuevo chat**. Cada conversación recibe su propio entorno, historial y permiso de Memory. El propietario controla por separado la escritura de archivos y recuerdos, y revisa las consultas entre proyectos desde el panel. La guía incluye el registro de carpetas, el arranque del gateway y las pruebas con Hermes real. [Configurar chats de Hermes por proyecto](docs/HERMES_PROJECT_CHATS.md)
+
+## Panel de administración local
+
+Desde una instalación con el extra de escritorio, abre **SynapSyS-MemorY — Administración**
+en el menú de aplicaciones o ejecuta `synapsys-memory-panel`. Para probarlo desde el repositorio:
 
 ```bash
-python -m pip install -e '.[mcp]'
+.venv/bin/python -m pip install -e '.[panel]'
+.venv/bin/synapsys-memory-panel
 ```
 
-La dependencia del protocolo MCP NO es una IA.
+Selecciona un espacio y un proyecto para consultar sus recuerdos activos. Puedes
+buscar por título, contenido o etiquetas y seleccionar un recuerdo para leerlo completo.
+Si Memory está apagado, el panel lee una copia privada y temporal de la base local.
+Incluye las escrituras confirmadas que aún están en el archivo WAL. El panel muestra
+los recuerdos guardados por Memory. Los archivos del proyecto siguen en su carpeta.
 
-## Uso por terminal
+Con Memory encendido, puedes borrar el recuerdo seleccionado después de confirmar
+su identidad y revisión. En la pestaña **Solicitudes** puedes revisar el proyecto que
+pregunta, el proyecto de destino y la operación exacta antes de autorizarla para un
+solo uso. Los permisos de escritura del chat siguen limitados a su proyecto de origen.
+Al cerrar el panel, el servicio continúa funcionando. Puedes usarlo con Hermes cerrado.
 
-```bash
-synapsys-memory --space personal --project demo remember "El proyecto usa Python" --kind decision --title "Lenguaje"
-synapsys-memory --space personal --project demo recall "proyecto Python"
-synapsys-memory --space personal --project demo recent
-synapsys-memory --space personal --project demo stats
-synapsys-memory --space personal --project demo backup ~/memoria-respaldo.sqlite3
-```
+El panel usa el socket administrativo y la base del broker indicados arriba. Abre
+el panel desde tu cuenta de administración local y mantén ese acceso fuera de los
+entornos de los agentes. Para probar con datos aislados, consulta
+`synapsys-memory-panel --help`.
 
-Ruta por defecto: `~/.local/share/synapsys-memory/memory.sqlite3`.
-No publicar bases, backups, contraseñas ni tokens en Git.
+## Seguridad y limites de uso
 
-## MCP stdio
+Usa un controlador de confianza, credenciales privadas y separacion OS del
+broker y agentes. No concedas al agente acceso directo a SQLite, al socket
+admin, al secreto administrativo ni al archivo de politica.
 
-Herramientas: `memory_remember`, `memory_recall`, `memory_recent`,
-`memory_get`, `memory_update`, `memory_forget`, `memory_stats`.
+Un proyecto por sesion. El proyecto se obtiene de la concesion del broker,
+no de parametros elegidos por el agente. Los nombres de proyectos no tienen
+privilegios especiales. La colaboracion padre/hijo sigue aplazada.
 
-```bash
-SYMEM_SPACE=personal SYMEM_PROJECT=demo synapsys-memory-mcp
-```
+Las comprobaciones de rutas y enlaces son un preflight, no una defensa
+contra un proceso no aislado del mismo UID que cambie el host concurrentemente.
+Bubblewrap mantiene la red aislada. El controlador permite autorizar el chat
+de un modelo local mediante un socket privado de la sesión.
+[Acceso restringido al runtime local](docs/PERSISTENCE_PILOT.md#restricted-local-runtime-access)
 
-La IA cliente decide cuándo invocar las herramientas; el servidor
-no ejecuta IA y nunca debe escribir logs de depuracion en stdout.
+`backup` es una operacion de administrador que incluye TODA la base, no una
+exportacion por proyecto. No se expone a herramientas MCP ni clientes del
+broker. El borrado activo no elimina backups externos ni garantiza borrado
+forense. Las migraciones no proporcionan downgrade automatico.
 
-- [OpenCode: ejemplos de configuracion](examples/opencode-v1.json).
-- [OpenCode: ejemplo alternativo](examples/opencode-v2.json).
-- [OpenClaw: guia inicial](examples/openclaw.md).
+## Resultados de pruebas y auditoria
 
-Los ejemplos contienen rutas por sustituir y no certifican una
-conexion real con las aplicaciones instaladas.
+Estado actual (2026-12-06): 237/237 pruebas unitarias y de sockets PASS en
+verificacion local sobre `48a662a`. En la maquina destino,
+`scripts/validate_release.py` confirmo en esa misma revision la suite, el
+handshake MCP por stdio y las pruebas Bubblewrap+broker; los gates que
+siguen abiertos son los de aceptacion manual del piloto
+([restante para v1](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)):
+aprobar los workspaces de uso diario, verificar sus montajes y conexiones,
+y revisar identidades OS separadas en despliegues que las usen.
 
-## Pruebas y benchmark
+Evidencia historica (auditoria del 2026-11-10, revision dev5): 139/139
+pruebas unitarias y de sockets PASS y prueba con dos UIDs Linux reales PASS.
+En el entorno de esa auditoria no estaban disponibles el SDK MCP ni
+Bubblewrap; esas integraciones se revalidaron despues en el equipo del
+propietario, segun [V1_AUDIT.md](docs/V1_AUDIT.md) y el piloto.
 
-```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -v
-PYTHONPATH=src python3 bench/benchmark.py --entries 2000 --queries 100
-```
+La medicion sintetica de la auditoria con 10.000 recuerdos y 200 consultas
+dio p50 11,384 ms y p95 13,055 ms, sin contar MCP ni un cliente de IA. No
+es una promesa para otro equipo o corpus.
 
-Los objetivos de rendimiento deben comprobarse en el equipo de destino.
+Los [fragmentos de conectores](examples/README.md) no equivalen a integraciones
+validadas ni conceden permisos por si mismos.
 
-## Limitaciones actuales
-
-- FTS5 busca terminos; no comprende sinonimos ni parafrasis por inferencia.
-  Las mejoras futuras seran algoritmos tradicionales deterministas.
-- No hay extraccion automatica de conversaciones; los clientes deben
-  guardar los recuerdos mediante API/MCP.
-- Los espacios se separan por filtros SQL, no con autenticacion
-  fuerte entre procesos que puedan abrir el archivo directamente.
-- `memory_forget` borra la base activa, no backups independientes.
-- No hay API HTTP, sincronizacion en red ni conectores ya instalados.
-
-## Proximas fases (sin IA)
-
-1. Protocolo MCP e integraciones reales; permisos y aislamiento.
-2. Busqueda FTS5 avanzada, filtros, coincidencia exacta y opcional
-   aproximada mediante algoritmos clasicos.
-3. Historico de decisiones, vigencia, relaciones explicitas y TTL.
-4. Conectores reutilizables y administracion de accesos.
-
-Detalles: [arquitectura](docs/ARCHITECTURE.md) y
-[hoja de ruta SIN IA](docs/ROADMAP_MEMORY_INTELLIGENCE.md).
+Los documentos `V02_*` son historicos; este README, `ARCHITECTURE.md` y
+`V1_AUDIT.md` describen el alcance actual. El repositorio publico no cambia la licencia propietaria
+ya declarada en `pyproject.toml`; no se ha elegido una licencia nueva.

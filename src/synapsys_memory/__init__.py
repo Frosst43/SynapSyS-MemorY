@@ -1,6 +1,6 @@
 """SynapSyS-MemorY: memoria modular local para aplicaciones de IA."""
 
-from .store import MemoryStore
+from .store import MemoryStore, MemoryConflictError
 
-__version__ = "0.1.0"
-__all__ = ["MemoryStore"]
+__version__ = "1.0.0rc1"
+__all__ = ["MemoryStore", "MemoryConflictError"]
