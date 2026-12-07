@@ -235,6 +235,23 @@ class Route(unittest.IsolatedAsyncioTestCase):
             project = projects.bind(general, {'cwd': general.cwd, 'cwd_explicit': True})
             self.assertIsNone(stage_session_prefill(self.authority, project, {'session_id': 'one'}).on_create)
 
+    async def test_general_turn_rechecks_the_local_route_before_native_execution(self):
+        from gateway.config import Platform
+        from gateway.session_ingress import execute_admission
+        self.authority.runner = object()
+        self.authority.sessions['one'].source = SimpleNamespace(platform=Platform.LOCAL)
+        policy = Policy(synapsys_project=None, synapsys_space=None)
+        with patch('gateway.session_ingress.busy_turn_started'), \
+                patch('gateway.session_completion_notes.note_if_unviewed', return_value=None), \
+                patch('gateway.session_policy.policy_for_source', return_value=policy), \
+                patch.object(projects, 'route_matches', side_effect=AuthorityRefusal('permission_denied')) as route, \
+                patch('gateway.session_managed_worker.managed_policy') as native:
+            with self.assertRaises(AuthorityRefusal):
+                await execute_admission(self.authority, self.ref, {'admission_id': 'general'})
+            route.assert_called_once_with(policy, self.authority)
+            native.assert_not_called()
+        self.assertFalse(FakeChat.made)
+
     async def test_project_controls_require_a_restored_binding(self):
         from gateway.config import Platform
         self.authority.runner = object()
