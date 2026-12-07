@@ -82,6 +82,7 @@ class Ledger(unittest.TestCase):
 class Policy:
     cwd: str = '/owner/alpha'
     source: str = 'gui'
+    toolsets: tuple = ('terminal',)
     synapsys_project: str = 'Alpha'
     synapsys_space: str = 'demo'
 
@@ -177,10 +178,13 @@ class Route(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.authority.pending_results['one-7']['result']['interrupted'])
         self.assertTrue(FakeChat.made[0].closed.is_set())
 
-    async def test_legacy_or_rebound_session_refused_before_open(self):
-        for project in ('', 'Beta'):
+    async def test_partial_or_rebound_project_refused_before_open(self):
+        for project in (None, '', 'Beta'):
             await self.turn(policy=Policy(synapsys_project=project))
             self.assertTrue(self.authority.pending_results['one-1']['result']['failed'])
+        result = self.authority.pending_results['one-1']['result']
+        self.assertEqual(result['error_surface']['layer'], 'gateway')
+        self.assertIn('asignación', result['error_surface']['message'])
         self.assertFalse(FakeChat.made)
 
     async def test_prelaunch_restart_once_and_revoked_grant_not_reminted(self):
@@ -216,9 +220,18 @@ class Route(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(AuthorityRefusal):
                 projects.guard_rpc(self.authority, self.ref, 'session.control')
 
-    async def test_blank_picker_and_forged_claim_refused(self):
-        with self.assertRaises(AuthorityRefusal):
-            projects.bind(Policy(), {})
+    async def test_general_and_inherited_cwd_have_no_project_or_tools(self):
+        for params in ({}, {'cwd': '/owner/alpha', 'cwd_explicit': False}):
+            policy = projects.bind(Policy(), params)
+            self.assertIsNone(policy.synapsys_project)
+            self.assertIsNone(policy.synapsys_space)
+            self.assertEqual(policy.toolsets, ())
+        with patch('gateway.synapsys_general.turn', return_value=(
+                'texto', [{'role': 'user', 'content': 'question'}, {'role': 'assistant', 'content': 'texto'}], {})):
+            self.assertEqual(await self.turn(policy=Policy(synapsys_project=None, synapsys_space=None)), 'texto')
+        self.assertFalse(FakeChat.made)
+
+    async def test_forged_project_ignored(self):
         policy = projects.bind(Policy(synapsys_project=None), dict(cwd='/owner/alpha', synapsys_project='Other'))
         self.assertEqual(policy.synapsys_project, 'Alpha')
 
@@ -276,7 +289,7 @@ class Desktop(unittest.TestCase):
         settings = SimpleNamespace(model='symem-test', model_port=18001)
         model = {'provider': 'custom', 'default': settings.model, 'base_url': 'http://127.0.0.1:18001/v1'}
         policy = SimpleNamespace(effective=lambda authority, secrets: ({'model': model}, model['default']))
-        with patch.object(projects, '_registry', return_value=(None, settings, {})):
+        with patch.object(projects, '_settings', return_value=(None, settings)):
             self.assertEqual(projects.route_matches(policy, None), ('symem-test', 18001))
             for key, bad in [('provider', 'openai'), ('default', 'other-model'), ('base_url', 'http://127.0.0.1:99/v1')]:
                 good, model[key] = model[key], bad

@@ -1,4 +1,6 @@
-# Chats de Hermes por proyecto
+# Chats generales y de proyecto en Hermes
+
+Para conversar con el modelo local, abre **Nuevo chat** sin elegir carpeta. Las conversaciones antiguas que carecen de proyecto también se pueden continuar. En este modo Hermes envía a la ruta local autorizada el texto del chat. El modelo no dispone de archivos, terminal, herramientas ni acceso a los recuerdos de Memory. El broker puede estar apagado. El historial sigue en el perfil original de Hermes y se puede retomar desde otro cliente del mismo gateway.
 
 En el gateway preparado, **Nuevo chat** permite seleccionar una carpeta del registro del propietario. El gateway fija el espacio, el proyecto y la ruta al crear la conversación. Al enviar el primer mensaje, el supervisor abre una concesión privada y arranca Hermes dentro de Bubblewrap. Dos chats del mismo proyecto comparten los archivos y los recuerdos autorizados de ese proyecto. Cada chat tiene su propio historial, socket y concesión.
 
@@ -19,6 +21,8 @@ Prepara un checkout privado de Hermes para el gateway. El adaptador incluido adm
 synapsys-memory-hermes install --hermes /srv/ejemplo/hermes-gateway
 synapsys-memory-hermes verify --hermes /srv/ejemplo/hermes-gateway
 ```
+
+Si ya usabas el adaptador de la rc2, espera a que terminen los turnos, detén el gateway y actualiza Memory en el entorno virtual que usa su lanzador. Ejecuta los mismos comandos `install` y `verify` sobre el checkout original y vuelve a iniciar el gateway. El instalador comprueba los archivos de la integración antes de actualizarlos. Si detecta modificaciones locales en ellos, se detiene. Los historiales, el registro de proyectos y los perfiles se conservan.
 
 Guarda el siguiente JSON en un archivo privado del propietario, con modo `0600`. Crea previamente el directorio del registro y el directorio de sesiones, ambos fuera de los workspaces. `runtime_dir` debe tener modo `0700` y una ruta lo bastante corta para sockets Unix. `hermes_install` identifica el directorio concreto que contiene `facts.json` en la instalación generacional. `hermes_source` identifica el checkout que contiene el commit mostrado. El supervisor extrae el código del commit en un directorio privado.
 

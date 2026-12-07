@@ -14,8 +14,8 @@ HERMES_REVISION = "8fc0374447313e276f6b9a2764bfc750190c966a"
 PATCH_NAME = "hermes-8fc03744.patch"
 
 
-def _packaged_patch():
-    return resources.files("synapsys_memory").joinpath("integrations", PATCH_NAME).read_bytes()
+def _packaged_patch(name=PATCH_NAME):
+    return resources.files("synapsys_memory").joinpath("integrations", name).read_bytes()
 
 
 def _manifest(patch):
@@ -70,7 +70,18 @@ def inspect_installation(root, *, install=False):
     if not install:
         raise ValueError("El gateway de Hermes necesita instalar o reparar su adaptador de Memory")
     if any(actual[name] != original for name, (original, _) in entries.items()):
-        raise ValueError("La integración contiene cambios locales o una instalación incompleta")
+        # A previous release may have installed the same Hermes revision. Compare
+        # the entire managed tree, including files untouched by the upgrade.
+        patch = _packaged_patch("hermes-8fc03744-from-rc2.patch")
+        upgrade = _manifest(patch)
+        if not upgrade.keys() <= entries.keys() or any(
+            new != entries[name][1] for name, (_, new) in upgrade.items()
+        ):
+            raise ValueError("Parche de actualización de Hermes incompatible")
+        previous = {name: upgrade[name][0] if name in upgrade else installed
+                    for name, (_, installed) in entries.items()}
+        if actual != previous:
+            raise ValueError("La integración contiene cambios locales o una instalación incompleta")
     _git(root, "apply", "--check", "--whitespace=nowarn", "-", data=patch)
     _git(root, "apply", "--whitespace=nowarn", "-", data=patch)
     if any(_blob(root / name) != installed for name, (_, installed) in entries.items()):
