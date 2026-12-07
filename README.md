@@ -16,7 +16,7 @@ En Ubuntu/Kubuntu 26.04 y Debian 13, descarga el instalador y ábrelo con doble 
 El gestor de aplicaciones del sistema instalará Memory y las bibliotecas de su panel.
 Necesitas conexión a Internet para descargar las dependencias que falten.
 
-[Descargar el instalador de Memory 1.0.0rc2 (.deb)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys-memory_1.0.0~rc2_all.deb)
+[Descargar el instalador de Memory 1.0.0rc2 (.deb)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc2/synapsys-memory_1.0.0rc2_all.deb)
 
 1. Pulsa **Instalar** en Discover o en el gestor de aplicaciones y confirma la contraseña que pida el sistema.
 2. Busca **SynapSyS-MemorY — Administración** en el menú de aplicaciones y ábrelo.
