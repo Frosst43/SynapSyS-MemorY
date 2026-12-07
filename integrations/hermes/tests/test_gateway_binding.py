@@ -220,16 +220,38 @@ class Route(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(AuthorityRefusal):
                 projects.guard_rpc(self.authority, self.ref, 'session.control')
 
-    async def test_general_and_inherited_cwd_have_no_project_or_tools(self):
-        for params in ({}, {'cwd': '/owner/alpha', 'cwd_explicit': False}):
-            policy = projects.bind(Policy(), params)
-            self.assertIsNone(policy.synapsys_project)
-            self.assertIsNone(policy.synapsys_space)
-            self.assertEqual(policy.toolsets, ())
-        with patch('gateway.synapsys_general.turn', return_value=(
-                'texto', [{'role': 'user', 'content': 'question'}, {'role': 'assistant', 'content': 'texto'}], {})):
-            self.assertEqual(await self.turn(policy=Policy(synapsys_project=None, synapsys_space=None)), 'texto')
-        self.assertFalse(FakeChat.made)
+    async def test_unbound_chat_preserves_the_native_tool_selection_and_prefill(self):
+        from gateway.session_policy import LocalSessionPolicy
+        from gateway.session_worker_construct import stage_session_prefill
+        for selected in (('terminal', 'file'), ()):
+            general = LocalSessionPolicy(source='gui', platform='cli', cwd='/owner/alpha',
+                model='demo', toolsets=selected, config_json='{}', request_json='{}', terminal_json='{}')
+            for params in ({}, {'cwd': general.cwd, 'cwd_explicit': False}):
+                policy = projects.bind(general, params)
+                self.assertIsNone(policy.synapsys_project)
+                self.assertIsNone(policy.synapsys_space)
+                self.assertEqual(policy.current_toolsets({}), selected)
+                self.assertIsNotNone(stage_session_prefill(self.authority, policy, {'session_id': 'one'}).on_create)
+            project = projects.bind(general, {'cwd': general.cwd, 'cwd_explicit': True})
+            self.assertIsNone(stage_session_prefill(self.authority, project, {'session_id': 'one'}).on_create)
+
+    async def test_project_controls_require_a_restored_binding(self):
+        from gateway.config import Platform
+        self.authority.runner = object()
+        self.authority.sessions['one'].source = SimpleNamespace(platform=Platform.LOCAL)
+        with patch('gateway.session_policy.policy_for_source') as read:
+            for project, space, protected in ((None, None, False), ('Alpha', 'demo', True),
+                                              ('Alpha', None, True), (None, 'demo', True)):
+                read.return_value = Policy(synapsys_project=project, synapsys_space=space)
+                self.assertEqual(projects.protected(self.authority, self.ref), protected)
+                if protected:
+                    with self.assertRaises(AuthorityRefusal):
+                        projects.guard_rpc(self.authority, self.ref, 'session.control')
+                else:
+                    projects.guard_rpc(self.authority, self.ref, 'session.control')
+            read.return_value = None
+            self.assertTrue(projects.protected(self.authority, self.ref))
+        self.assertTrue(projects.protected(self.authority, SimpleNamespace(session_id='cold')))
 
     async def test_forged_project_ignored(self):
         policy = projects.bind(Policy(synapsys_project=None), dict(cwd='/owner/alpha', synapsys_project='Other'))

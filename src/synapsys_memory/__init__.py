@@ -2,5 +2,5 @@
 
 from .store import MemoryStore, MemoryConflictError
 
-__version__ = "1.0.0rc3"
+__version__ = "1.0.0rc4"
 __all__ = ["MemoryStore", "MemoryConflictError"]
