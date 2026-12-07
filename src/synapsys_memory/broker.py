@@ -22,9 +22,10 @@ import threading
 import time
 from typing import Any
 
+from .cross_query import CrossQueryPolicy, CrossQueryQueue
 from .policy import ConnectorPolicy
 from .secureio import strict_json_loads
-from .store import MemoryStore, MemoryConflictError, _scope
+from .store import MemoryStore, MemoryConflictError, _scope, read_approved_bodies
 
 MAX_MESSAGE = 128 * 1024
 MAX_RESPONSE = 1024 * 1024
@@ -35,6 +36,7 @@ RIGHTS_BY_ACTION = {
     "remember": "write", "update": "write", "forget": "delete",
     "recall": "read", "recent": "read", "get": "read",
     "stats": "read", "audit": "read",
+    "cross_query_request": "read", "cross_query_collect": "read",
 }
 
 
@@ -45,6 +47,8 @@ ALLOWED_ARGS = {
     "get": {"id"}, "audit": {"id", "limit"},
     "update": {"id", "body", "title", "expected_revision", "importance", "tags"},
     "forget": {"id", "expected_revision"},
+    "cross_query_request": {"source_project", "query", "limit", "max_bytes", "ttl_seconds"},
+    "cross_query_collect": {"request_id"},
 }
 
 
@@ -133,6 +137,14 @@ class BrokerClient:
 
     def recall(self, query: str, *, limit: int = 5, max_chars: int = 4000) -> list[dict]:
         return self._op("recall", query=query, limit=limit, max_chars=max_chars)
+
+    def cross_query_request(self, source_project: str, query: str, *, limit: int = 3,
+                            max_bytes: int = 4096, ttl_seconds: int = 120) -> dict:
+        return self._op("cross_query_request", source_project=source_project, query=query,
+                        limit=limit, max_bytes=max_bytes, ttl_seconds=ttl_seconds)
+
+    def cross_query_collect(self, request_id: str) -> dict:
+        return self._op("cross_query_collect", request_id=request_id)
 
     def list_recent(self, *, limit: int = 20, kind: str | None = None) -> list[dict]:
         return self._op("recent", limit=limit, kind=kind)
@@ -240,7 +252,8 @@ class BrokerDaemon:
     """
 
     def __init__(self, db: str | Path, client_socket: str | Path, admin_socket: str | Path,
-                 *, admin_key: str, client_gid: int | None = None):
+                 *, admin_key: str, client_gid: int | None = None,
+                 cross_query_policy: CrossQueryPolicy | None = None):
         if not isinstance(admin_key, str) or len(admin_key) < 48:
             raise ValueError("Clave admin de 48 caracteres minimo obligatoria")
         self.db = Path(db).expanduser()
@@ -257,6 +270,7 @@ class BrokerDaemon:
         self._lock = threading.RLock()
         self._sessions: dict[str, dict] = {}
         self._tokens: dict[bytes, str] = {}
+        self._cross = CrossQueryQueue(cross_query_policy)
         self._owned_sockets: dict[Path, tuple[int, int]] = {}
         self._serving: set[_Server] = set()
         self._stopping = False
@@ -344,12 +358,14 @@ class BrokerDaemon:
             self._stores.clear()
             self._sessions.clear()
             self._tokens.clear()
+            self._cross.clear()
 
     def _prune_sessions(self) -> None:
         for session, grant in list(self._sessions.items()):
             if _expired(grant):
                 self._tokens.pop(grant["token_hash"], None)
                 del self._sessions[session]
+        self._cross.prune(self._sessions)
 
     def __enter__(self) -> "BrokerDaemon":
         self.start()
@@ -377,6 +393,7 @@ class BrokerDaemon:
         expires_at = time.time() + ttl_seconds
         previous = self._sessions.get(session)
         if previous is not None:
+            self._cross.invalidate(session)
             self._tokens.pop(previous["token_hash"], None)
         token_hash = hashlib.sha256(token.encode()).digest()
         self._sessions[session] = {
@@ -403,6 +420,11 @@ class BrokerDaemon:
             if self._stopping:
                 raise PermissionError("Broker stopping")
             self._prune_sessions()
+            if action in ("cross_query_list", "cross_query_show", "cross_query_approve",
+                          "cross_query_deny", "cross_query_cancel"):
+                if set(msg) != {"admin_key", "action", "args"}:
+                    raise ValueError("Invalid cross-query admin fields")
+                return self._cross.admin(action, args)
             if action == "grant":
                 session = _scope(args["session"], "session")
                 if session in self._sessions:
@@ -432,6 +454,7 @@ class BrokerDaemon:
                 session = _scope(args["session"], "session")
                 previous = self._sessions.pop(session, None)
                 if previous is not None:
+                    self._cross.invalidate(session)
                     self._tokens.pop(previous["token_hash"], None)
                 return {"revoked": previous is not None}
             if action == "sessions":
@@ -453,7 +476,14 @@ class BrokerDaemon:
             token_hash = hashlib.sha256(token.encode()).digest()
             session = self._tokens.get(token_hash)
             grant = self._sessions.get(session)
-            if grant is None or _expired(grant):
+            if grant is not None and _expired(grant):
+                # Retire an observed expiry irrevocably, even if the wall
+                # clock later moves back before the monotonic deadline.
+                self._tokens.pop(token_hash)
+                del self._sessions[session]
+                self._cross.invalidate(session)
+                grant = None
+            if grant is None:
                 raise PermissionError("Sesion revocada, desconocida o caducada")
             if peer_uid != grant["peer_uid"]:
                 raise PermissionError("El UID del proceso no coincide con la sesion")
@@ -474,6 +504,18 @@ class BrokerDaemon:
                 raise PermissionError("Accion no permitida")
             if RIGHTS_BY_ACTION[action] not in grant["rights"]:
                 raise PermissionError("Permiso no concedido")
+            if action in ("cross_query_request", "cross_query_collect"):
+                if set(msg) != {"token", "action", "args"}:
+                    raise ValueError("Invalid cross-query fields")
+                if action == "cross_query_request":
+                    # Reclaim queue capacity only for an authenticated request.
+                    # Ordinary calls check just their own credential.
+                    self._cross.prune(self._sessions)
+                    return self._cross.create(session, grant, **args)
+                return self._cross.collect(
+                    session, grant, args["request_id"],
+                    lambda **options: read_approved_bodies(self.db, **options),
+                )
             key = (grant["space"], grant["project"], grant["client"])
             store = self._stores.get(key)
             if store is None:
