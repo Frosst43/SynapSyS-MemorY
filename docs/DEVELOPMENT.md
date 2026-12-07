@@ -1,4 +1,4 @@
-# Desarrollo y validación de la candidata 1.0.0rc1
+# Desarrollo y validación de la candidata 1.0.0rc2
 
 La candidata incluye el motor SQLite y la CLI para Linux y Windows. El broker, el panel y las integraciones con agentes se validan en Linux. Para trabajar desde el código fuente necesitas Python 3.11 o posterior con SQLite FTS5.
 
@@ -27,3 +27,14 @@ El propietario debe aprobar los proyectos que utilizará a diario. En cada sesi�
 La integración de Hermes dispone de pruebas específicas para las sesiones, los permisos y las consultas entre proyectos. [Validar la integración de Hermes](HERMES_PROJECT_CHATS.md#alcance-y-verificación)
 
 [Volver al índice de documentación](README.md) · [Descargar e instalar](../README.md)
+
+## Construir el instalador gráfico
+
+Desde un sistema con `dpkg-deb`, construye primero la rueda de Python y pasa su ruta al empaquetador.
+El resultado es un `.deb` que instala el código, el panel y sus recursos. Las dependencias
+de Python y Qt se resuelven desde los repositorios de la distribución.
+
+```bash
+.venv/bin/python -m pip wheel --no-deps --wheel-dir dist .
+python3 scripts/build_deb.py dist/synapsys_memory-1.0.0rc2-py3-none-any.whl
+```

@@ -1,5 +1,9 @@
 # Primer arranque del broker en Linux
 
+Con el [instalador gráfico](../README.md#instalador-gráfico), el asistente de Memory
+prepara e inicia el servicio la primera vez que abres el panel. Las instrucciones
+de esta página sirven también para administrar una instalación desde una terminal.
+
 El broker guarda los recuerdos en `~/.local/state/synapsys-memory/memory.sqlite3`. El panel se conecta a él mediante la sesión de systemd de tu usuario. Usa la misma cuenta con la que abres el panel.
 
 ## Preparar el servicio
