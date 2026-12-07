@@ -126,6 +126,14 @@ async def exercise(home, descriptor, projects, broker, admin, key, cases):
                     f"{prompt}: transcript not confirmed, roles {[m.get('role') for m in messages]}, "
                     f"final={'PASS ' + prompt in saved}, tool={cases[prompt].steps[0].contains in saved}, "
                     f"resume={resumed.get('error')}")
+        general = await rpc(desktop, "session.create", request_id="general", source="gui", toolsets=["file"])
+        require("result" in general, f"General chat creation failed: {general.get('error')}")
+        general_sid = general["result"]["session_id"]
+        await turn(desktop, general_sid, "general-read")
+        resumed = await rpc(web, "session.resume", session_id=general_sid)
+        require("PASS general-read" in json.dumps(resumed.get("result", {}).get("messages", [])),
+                "General chat transcript missing on second connection")
+        require(not sessions(), "General chat received a project grant")
         await asyncio.gather(*(turn(entry[0], sid, "query-" + entry[2]) for entry, sid in zip(entries, sids)))
         records = sessions()
         require(sorted(r["project"] for r in records) == ["Alfa", "Beta"]
@@ -158,7 +166,11 @@ def run(base, args):
     owner, home, user, runtime, chats = (base / x for x in ("owner", "profile", "user", "runtime", "chats"))
     for directory in (owner, home, user, runtime, chats):
         directory.mkdir(mode=0o700)
-    projects, cases = {}, {}
+    projects = {}
+    general_marker = secrets.token_hex(18)
+    general_file = user / "general.txt"
+    private_write(general_file, general_marker)
+    cases = {"general-read": Case((Step("read_file", {"path": str(general_file)}, general_marker),))}
     for project in ("Alfa", "Beta"):
         workspace = base / project
         workspace.mkdir(mode=0o700)
@@ -208,4 +220,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="hg-", dir="/tmp") as tmp:
         run(Path(tmp), args)
-    print("PASS: native Desktop and browser session RPCs, project binding, isolated tool turns, resume and broker upgrades.")
+    print("PASS: native Desktop and browser session RPCs, general and isolated project tool turns, resume and broker upgrades.")

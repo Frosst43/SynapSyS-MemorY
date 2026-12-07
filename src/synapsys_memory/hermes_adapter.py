@@ -72,15 +72,18 @@ def inspect_installation(root, *, install=False):
     if any(actual[name] != original for name, (original, _) in entries.items()):
         # A previous release may have installed the same Hermes revision. Compare
         # the entire managed tree, including files untouched by the upgrade.
-        patch = _packaged_patch("hermes-8fc03744-from-rc2.patch")
-        upgrade = _manifest(patch)
-        if not upgrade.keys() <= entries.keys() or any(
-            new != entries[name][1] for name, (_, new) in upgrade.items()
-        ):
-            raise ValueError("Parche de actualización de Hermes incompatible")
-        previous = {name: upgrade[name][0] if name in upgrade else installed
-                    for name, (_, installed) in entries.items()}
-        if actual != previous:
+        for previous_release in ("rc3", "rc2"):
+            patch = _packaged_patch(f"hermes-8fc03744-from-{previous_release}.patch")
+            upgrade = _manifest(patch)
+            if not upgrade.keys() <= entries.keys() or any(
+                new != entries[name][1] for name, (_, new) in upgrade.items()
+            ):
+                raise ValueError("Parche de actualización de Hermes incompatible")
+            previous = {name: upgrade[name][0] if name in upgrade else installed
+                        for name, (_, installed) in entries.items()}
+            if actual == previous:
+                break
+        else:
             raise ValueError("La integración contiene cambios locales o una instalación incompleta")
     _git(root, "apply", "--check", "--whitespace=nowarn", "-", data=patch)
     _git(root, "apply", "--whitespace=nowarn", "-", data=patch)

@@ -78,16 +78,18 @@ index 2c124f57247155ccab43aba4c17b4aac5b422878..b077c06eb0fb6078c40d33875c137892
              # Every handler reads config/jobs/policy for the OWNING profile: enter its home so
              # ``_load_gateway_config`` / ``build_policy(get_hermes_home())`` never snapshot the
 diff --git a/gateway/session_ingress.py b/gateway/session_ingress.py
-index 35c2534c5323d836129513fac46be3555fa4303e..bfdb4d72ec31ff71afb17c28926f26496c475c48 100644
+index 35c2534c5323d836129513fac46be3555fa4303e..2079b7d1386f6fd8705a92bac8a7ed6e98c5ce6e 100644
 --- a/gateway/session_ingress.py
 +++ b/gateway/session_ingress.py
-@@ -304,6 +304,9 @@ async def execute_admission(authority, ref, row):
+@@ -304,6 +304,11 @@
          return noted
      from gateway.session_policy import policy_for_source
      policy = policy_for_source(authority.runner, authority.sessions[ref.session_id].source)
-+    from gateway.synapsys_projects import execute, protected
++    from gateway.synapsys_projects import INTERACTIVE, execute, protected, route_matches
 +    if protected(authority, ref):
 +        return await execute(authority, ref, row, policy)
++    if policy is not None and policy.source in INTERACTIVE:
++        await asyncio.to_thread(route_matches, policy, authority)
      if policy is not None and policy.source == 'cron':
          from gateway.session_cron import execute
          return await execute(authority, ref, row, policy)
@@ -118,10 +120,10 @@ index f32e375cb98d166d7d6bf3121b087b9d9b65eb32..645321351f47ee4e59fdc18b13662417
      if fence_error is not None and require_fence:
          raise AuthorityRefusal('storage_unavailable') from fence_error
 diff --git a/gateway/session_policy.py b/gateway/session_policy.py
-index 55a0daf5eb6954e9f2906edb3f1c2423f68ba942..a6be14c6453f785cdfb5826b6c77ae7a47c64e42 100644
+index 55a0daf5eb6954e9f2906edb3f1c2423f68ba942..a79fb1a888352f9b2825a6be87c1383cbee882d2 100644
 --- a/gateway/session_policy.py
 +++ b/gateway/session_policy.py
-@@ -168,6 +168,8 @@ class LocalSessionPolicy:
+@@ -168,6 +168,8 @@
      # An ACP session's edit approval (``session.mutate edit_policy``; main's ACP modes): ``ask`` (Default),
      # ``workspace_session`` (Accept Edits) or ``session`` (Don't Ask). Sensitive paths always ask.
      edit_approval_policy: str = 'ask'
@@ -130,16 +132,6 @@ index 55a0daf5eb6954e9f2906edb3f1c2423f68ba942..a6be14c6453f785cdfb5826b6c77ae7a
  
      def client_env(self):
          return None if self.client_env_json is None else json.loads(self.client_env_json)
-@@ -270,6 +272,9 @@ class LocalSessionPolicy:
-     def current_toolsets(self, config):
-         """The next turn's toolsets from its resolved *config*: a following session without an explicit
-         toolset pick runs the profile's current selection (main #124211), else the frozen launch set."""
-+        from gateway.synapsys_projects import INTERACTIVE
-+        if self.source in INTERACTIVE and self.synapsys_project is None:
-+            return ()
-         if (not self.follows_profile or self.source not in SURFACES or self.editor_mcp_json is not None
-                 or 'toolsets' in json.loads(self.request_json)):
-             return self.toolsets
 diff --git a/gateway/session_results.py b/gateway/session_results.py
 index 310a4c222801a38869457d39defae97761e90a40..277996036450f8947abf53852bdb71969742eeaa 100644
 --- a/gateway/session_results.py
@@ -158,16 +150,15 @@ index 310a4c222801a38869457d39defae97761e90a40..277996036450f8947abf53852bdb7196
  
  def finish_result(store, *, epoch, row, response, outcome, result=None, prepared=None, transfers=None):
 diff --git a/gateway/session_worker_construct.py b/gateway/session_worker_construct.py
-index 705089c763e984f597b611effd6f12d0aca75f0a..5b9aca05e6aba713aa706b83810859080148bbe6 100644
+index 705089c763e984f597b611effd6f12d0aca75f0a..b50436a239c6d1c9fdb744dc9599332a47924f35 100644
 --- a/gateway/session_worker_construct.py
 +++ b/gateway/session_worker_construct.py
-@@ -106,7 +106,8 @@ def stage_session_prefill(authority, policy, receipt):
+@@ -106,7 +106,7 @@
      retry or conflicting create never replaces the winner's, and a refused or failed create leaves
      nothing. Never evicted by other sessions; ``release_session_prefill`` drops it with the session."""
      staged = StagedReceipt(receipt)
 -    if not policy.ignore_user_config:
-+    from gateway.synapsys_projects import INTERACTIVE
-+    if not policy.ignore_user_config and policy.source not in INTERACTIVE and not policy.synapsys_project:
++    if not policy.ignore_user_config and not policy.synapsys_project:
          staged.on_create = _PrefillPublication(authority, policy, receipt['session_id'])
      return staged
  
@@ -376,7 +367,7 @@ index 0000000000000000000000000000000000000000..199e5ba911a363039c6f2669566502fa
 +        raise refusal('Strata no devolvió una respuesta de texto válida para el chat general.') from exc
 diff --git a/gateway/synapsys_projects.py b/gateway/synapsys_projects.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..43357cf05f5c56e1b001706a295c2224f9de7af8
+index 0000000000000000000000000000000000000000..dd9f0768d1471772a9117dd2c68df0111df0f554
 --- /dev/null
 +++ b/gateway/synapsys_projects.py
 @@ -0,0 +1,438 @@
@@ -545,7 +536,7 @@ index 0000000000000000000000000000000000000000..43357cf05f5c56e1b001706a295c2224
 +        return policy
 +    if not params.get('cwd') or params.get('cwd_explicit') is False:
 +        route_matches(policy, authority)
-+        return replace(policy, synapsys_project=None, synapsys_space=None, toolsets=())
++        return replace(policy, synapsys_project=None, synapsys_space=None)
 +    if params.get('cwd') != policy.cwd:
 +        raise denied('Selecciona la carpeta de un proyecto antes de crear el chat.')
 +    _, space, project = project_for_cwd(policy.cwd)
@@ -565,7 +556,7 @@ index 0000000000000000000000000000000000000000..43357cf05f5c56e1b001706a295c2224
 +    if source.platform != Platform.LOCAL:
 +        return False
 +    policy = policy_for_source(authority.runner, source)
-+    return policy is None or policy.source in INTERACTIVE or bool(policy.synapsys_project)
++    return policy is None or policy.synapsys_project is not None or policy.synapsys_space is not None
 +
 +
 +def guard_rpc(authority, ref, method):

@@ -1,31 +1,20 @@
-diff --git a/gateway/session_policy.py b/gateway/session_policy.py
-index a79fb1a888352f9b2825a6be87c1383cbee882d2..a6be14c6453f785cdfb5826b6c77ae7a47c64e42 100644
---- a/gateway/session_policy.py
-+++ b/gateway/session_policy.py
-@@ -272,6 +272,9 @@ class LocalSessionPolicy:
-     def current_toolsets(self, config):
-         """The next turn's toolsets from its resolved *config*: a following session without an explicit
-         toolset pick runs the profile's current selection (main #124211), else the frozen launch set."""
-+        from gateway.synapsys_projects import INTERACTIVE
-+        if self.source in INTERACTIVE and self.synapsys_project is None:
-+            return ()
-         if (not self.follows_profile or self.source not in SURFACES or self.editor_mcp_json is not None
-                 or 'toolsets' in json.loads(self.request_json)):
-             return self.toolsets
-diff --git a/gateway/session_worker_construct.py b/gateway/session_worker_construct.py
-index b50436a239c6d1c9fdb744dc9599332a47924f35..5b9aca05e6aba713aa706b83810859080148bbe6 100644
---- a/gateway/session_worker_construct.py
-+++ b/gateway/session_worker_construct.py
-@@ -106,7 +106,8 @@ def stage_session_prefill(authority, policy, receipt):
-     retry or conflicting create never replaces the winner's, and a refused or failed create leaves
-     nothing. Never evicted by other sessions; ``release_session_prefill`` drops it with the session."""
-     staged = StagedReceipt(receipt)
--    if not policy.ignore_user_config and not policy.synapsys_project:
-+    from gateway.synapsys_projects import INTERACTIVE
-+    if not policy.ignore_user_config and policy.source not in INTERACTIVE and not policy.synapsys_project:
-         staged.on_create = _PrefillPublication(authority, policy, receipt['session_id'])
-     return staged
- 
+diff --git a/gateway/session_ingress.py b/gateway/session_ingress.py
+index bfdb4d72ec31ff71afb17c28926f26496c475c48..2079b7d1386f6fd8705a92bac8a7ed6e98c5ce6e 100644
+--- a/gateway/session_ingress.py
++++ b/gateway/session_ingress.py
+@@ -304,9 +304,11 @@ async def execute_admission(authority, ref, row):
+         return noted
+     from gateway.session_policy import policy_for_source
+     policy = policy_for_source(authority.runner, authority.sessions[ref.session_id].source)
+-    from gateway.synapsys_projects import execute, protected
++    from gateway.synapsys_projects import INTERACTIVE, execute, protected, route_matches
+     if protected(authority, ref):
+         return await execute(authority, ref, row, policy)
++    if policy is not None and policy.source in INTERACTIVE:
++        await asyncio.to_thread(route_matches, policy, authority)
+     if policy is not None and policy.source == 'cron':
+         from gateway.session_cron import execute
+         return await execute(authority, ref, row, policy)
 diff --git a/gateway/synapsys_general.py b/gateway/synapsys_general.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..199e5ba911a363039c6f2669566502fa8b466d0d
@@ -96,7 +85,7 @@ index 0000000000000000000000000000000000000000..199e5ba911a363039c6f2669566502fa
 +    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
 +        raise refusal('Strata no devolvió una respuesta de texto válida para el chat general.') from exc
 diff --git a/gateway/synapsys_projects.py b/gateway/synapsys_projects.py
-index a970aa9f47a58fbf53af8ea6495aa5d9bd987f47..43357cf05f5c56e1b001706a295c2224f9de7af8 100644
+index a970aa9f47a58fbf53af8ea6495aa5d9bd987f47..dd9f0768d1471772a9117dd2c68df0111df0f554 100644
 --- a/gateway/synapsys_projects.py
 +++ b/gateway/synapsys_projects.py
 @@ -78,14 +78,25 @@ def _runtime():
@@ -178,10 +167,19 @@ index a970aa9f47a58fbf53af8ea6495aa5d9bd987f47..43357cf05f5c56e1b001706a295c2224
          return policy
 +    if not params.get('cwd') or params.get('cwd_explicit') is False:
 +        route_matches(policy, authority)
-+        return replace(policy, synapsys_project=None, synapsys_space=None, toolsets=())
++        return replace(policy, synapsys_project=None, synapsys_space=None)
      if params.get('cwd') != policy.cwd:
          raise denied('Selecciona la carpeta de un proyecto antes de crear el chat.')
      _, space, project = project_for_cwd(policy.cwd)
+@@ -163,7 +183,7 @@ def protected(authority, ref):
+     if source.platform != Platform.LOCAL:
+         return False
+     policy = policy_for_source(authority.runner, source)
+-    return policy is None or policy.source in INTERACTIVE or bool(policy.synapsys_project)
++    return policy is None or policy.synapsys_project is not None or policy.synapsys_space is not None
+ 
+ 
+ def guard_rpc(authority, ref, method):
 @@ -172,7 +192,7 @@ def guard_rpc(authority, ref, method):
          raise denied('Los proyectos de este gateway se gestionan en el registro del propietario.')
      if method == 'llm.oneshot' or (ref.session_id and method not in SAFE_SESSION_METHODS
