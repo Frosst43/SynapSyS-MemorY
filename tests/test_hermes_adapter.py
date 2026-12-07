@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,7 +56,7 @@ class GatewayInstallationTests(unittest.TestCase):
             hermes_adapter.inspect_installation(self.root)
 
 
-@unittest.skipUnless(hasattr(__import__("os"), "geteuid"), "Linux project registry")
+@unittest.skipUnless(hasattr(os, "geteuid"), "Linux project registry")
 class WorkspaceRegistryTests(unittest.TestCase):
     def test_owner_registration_preserves_existing_bindings_and_rejects_overlap(self):
         import json

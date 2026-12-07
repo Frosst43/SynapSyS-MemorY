@@ -8,6 +8,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+# These tests target the patched Hermes runtime and its own persistence API.
+# Memory's standalone suite can be collected without installing a Hermes checkout.
+from importlib.util import find_spec
+if find_spec('gateway') is None or find_spec('gateway.synapsys_projects') is None:
+    raise unittest.SkipTest('Requires the Hermes checkout with the versioned project patch applied')
+
 from gateway import synapsys_projects as projects, synapsys_catalog as catalog
 from gateway.session_results import finish_result, prepare_result
 from persistence.authority.admissions import CapturedResult, ProjectTurn
@@ -195,6 +201,10 @@ class Route(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(FakeChat.made[0].histories), 1)
 
     async def test_attachments_and_side_operations_refused(self):
+        projects.require_text({'text': 'Desktop', 'clarify_batch': True})
+        projects.require_text({'text': 'Desktop', 'cli_turn_v1': {'clarify_batch': True}})
+        with self.assertRaises(AuthorityRefusal):
+            projects.require_text({'text': 'Desktop', 'cli_turn_v1': {'model_override': {'model': 'wrong'}}})
         with self.assertRaises(AuthorityRefusal):
             projects.require_text({'text': 'photo', 'attachments': [{'x': 1}]})
         with patch.object(projects, 'protected', return_value=True):
@@ -202,6 +212,9 @@ class Route(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(AuthorityRefusal):
                     projects.guard_rpc(self.authority, self.ref, method)
             projects.guard_rpc(self.authority, self.ref, 'prompt.submit')
+            projects.guard_rpc(self.authority, self.ref, 'session.control.read')
+            with self.assertRaises(AuthorityRefusal):
+                projects.guard_rpc(self.authority, self.ref, 'session.control')
 
     async def test_blank_picker_and_forged_claim_refused(self):
         with self.assertRaises(AuthorityRefusal):

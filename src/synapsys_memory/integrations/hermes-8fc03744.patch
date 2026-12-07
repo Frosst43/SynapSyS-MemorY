@@ -296,10 +296,10 @@ index 0000000000000000000000000000000000000000..3292c2d32d2a11b93ac07868d41b0420
 +    return {**tree, 'active_id': active}
 diff --git a/gateway/synapsys_projects.py b/gateway/synapsys_projects.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..1836625a4a44a26926fbc89ac781a42351f41a20
+index 0000000000000000000000000000000000000000..a970aa9f47a58fbf53af8ea6495aa5d9bd987f47
 --- /dev/null
 +++ b/gateway/synapsys_projects.py
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,382 @@
 +"""Owner-selected project isolation for local interactive Hermes sessions."""
 +from __future__ import annotations
 +
@@ -320,7 +320,7 @@ index 0000000000000000000000000000000000000000..1836625a4a44a26926fbc89ac781a423
 +INTERACTIVE = frozenset({'gui', 'tui', 'cli', 'acp', 'tool', 'oneshot', 'local'})
 +SAFE_SESSION_METHODS = frozenset({
 +    'session.info', 'session.resume', 'session.detach', 'session.transcript',
-+    'session.history', 'session.stats', 'session.events.since', 'session.interrupt',
++    'session.history', 'session.stats', 'session.events.since', 'session.interrupt', 'session.control.read',
 +    'session.title', 'session.rename', 'prompt.submit', 'prompt.receipt',
 +    'prompt.cancel', 'prompt.resolve_unknown', 'session.attach',
 +})
@@ -478,8 +478,15 @@ index 0000000000000000000000000000000000000000..1836625a4a44a26926fbc89ac781a423
 +
 +
 +def require_text(payload):
++    # Desktop adds clarify_batch to every plain-text submit. A capability marker
++    # does not enable host clarification; the isolated executor receives only text.
++    cli = payload.get('cli_turn_v1', {})
++    if (not isinstance(cli, dict) or set(cli) - {'clarify_batch'}
++            or any(type(flag) is not bool for flag in cli.values())
++            or ('clarify_batch' in payload and type(payload['clarify_batch']) is not bool)):
++        raise denied('Los ajustes por turno solicitados no están disponibles en el chat aislado.')
 +    if (set(payload) - {'text', 'client', 'finite', 'unattended', 'surface', 'surface_v1',
-+                        'local_operator_v1', 'display_v1', 'queued'}
++                        'local_operator_v1', 'display_v1', 'title_preview', 'queued', 'clarify_batch', 'cli_turn_v1'}
 +            or not isinstance(payload.get('text'), str) or not payload['text'].strip()
 +            or len(payload['text'].encode()) > 64000):
 +        raise denied('El chat aislado admite mensajes de texto de hasta 64000 bytes.')

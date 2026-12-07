@@ -7,7 +7,7 @@
 Esta candidata corrige fallos reproducidos sobre `1350b71` (dev5). La rama
 experimental ha validado el cierre coordinado del sandbox al cambiar de
 proyecto y las consultas MCP de OpenCode con Ollama y Strata en proyectos de
-prueba. La validación del despliegue para uso diario sigue pendiente.
+prueba. Hermes también dispone de sesiones y permisos por chat. Las pruebas con proyectos sintéticos cubren el uso simultáneo, las consultas aprobadas y el reinicio del broker. La aceptación de los proyectos de uso diario para una versión estable sigue pendiente.
 [Pilotos y criterios de cierre](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)
 
 No incluye LLM, embeddings, Ollama, inferencia ni GPU. La memoria no decide

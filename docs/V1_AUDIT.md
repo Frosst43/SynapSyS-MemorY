@@ -2,7 +2,7 @@
 
 Base remota: `1350b71d0064b19e2f0020500b08770a3600cdfd`, rama
 `experiment/v02-permissions-mcp-migration`. Candidata: `1.0.0rc1`.
-Estado: **NO ESTABLE / NO FUSIONAR**. Sin IA interna ni cambios de consenso
+Dictamen histórico de la revisión indicada arriba: **NO ESTABLE / NO FUSIONAR**. Sin IA interna ni cambios de consenso
 u otros proyectos. Datos y pruebas exclusivamente sinteticos/temporales.
 
 ## Hallazgos corregidos
