@@ -1,5 +1,7 @@
 # Chats de Hermes por proyecto
 
+Para conversar con el modelo local, abre **Nuevo chat** sin elegir carpeta. Las conversaciones antiguas que carecen de proyecto también se pueden continuar. En este modo Hermes envía a la ruta local autorizada el texto del chat. El modelo no dispone de archivos, terminal, herramientas ni acceso a los recuerdos de Memory. El broker puede estar apagado. El historial sigue en el perfil original de Hermes y se puede retomar desde otro cliente del mismo gateway.
+
 En el gateway preparado, **Nuevo chat** permite seleccionar una carpeta del registro del propietario. El gateway fija el espacio, el proyecto y la ruta al crear la conversación. Al enviar el primer mensaje, el supervisor abre una concesión privada y arranca Hermes dentro de Bubblewrap. Dos chats del mismo proyecto comparten los archivos y los recuerdos autorizados de ese proyecto. Cada chat tiene su propio historial, socket y concesión.
 
 ## Usar un chat y aprobar una consulta
