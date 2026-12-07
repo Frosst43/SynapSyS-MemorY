@@ -1,6 +1,6 @@
 # Arquitectura y contratos de SynapSyS-MemorY (v1)
 
-Contratos de la candidata `1.0.0rc2`. Para instalarla, consulta el
+Contratos de la candidata `1.0.0rc3`. Para instalarla, consulta el
 [README del repositorio](../README.md).
 
 ## Contrato de producto: MEMORIA SIN IA
