@@ -67,6 +67,7 @@ class HermesChatSettings:
     context_length: int
     rights: str = 'read'
     ttl_seconds: int = 3600
+    new_projects_writable: bool = False
 
     @classmethod
     def from_file(cls, path):
@@ -96,6 +97,7 @@ class HermesChatSettings:
             raise ValueError('Puerto del modelo no válido')
         validate_port(self.model_port)
         if (type(self.context_length) is not int or not 1 <= self.context_length <= 2**24
+                or type(self.new_projects_writable) is not bool
                 or self.rights not in ('read', 'read,write')
                 or type(self.ttl_seconds) is not int or not 30 <= self.ttl_seconds <= 86400
                 or not re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?', self.hermes_commit)):
@@ -104,6 +106,17 @@ class HermesChatSettings:
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077):
             raise ValueError('El directorio de sesiones debe existir, ser privado y del propietario')
         return replace(self, **paths)
+
+
+def _controller_paths(cfg, settings_file):
+    return (cfg.admin_socket.parent, cfg.data_socket.parent, cfg.admin_key_file.parent,
+            cfg.database.parent, cfg.runtime_dir, cfg.policy, *((Path(settings_file),) if settings_file else ()))
+
+
+def protected_workspace_paths(cfg, settings_file=None):
+    private = ('.ssh', '.gnupg', '.config', '.aws', '.kube', '.codex', '.local/share/keyrings')
+    return (*_controller_paths(cfg, settings_file), *(Path.home() / path for path in private),
+            cfg.hermes_source, cfg.hermes_install.parent.parent, cfg.memory_venv, _PACKAGE)
 
 
 def _overlaps(a, b):
@@ -283,11 +296,7 @@ class HermesChat:
         try:
             self._bwrap = _trusted_bwrap()
             self._mounts, sources, self._module_args = _runtime_mounts(cfg)
-            protected = (cfg.admin_socket.parent, cfg.data_socket.parent, cfg.admin_key_file.parent,
-                         cfg.database.parent, cfg.runtime_dir, cfg.policy, *((settings_file,) if settings_file else ()))
-            owner_private = (Path.home() / '.ssh', Path.home() / '.gnupg', Path.home() / '.config',
-                             Path.home() / '.aws', Path.home() / '.kube', Path.home() / '.codex',
-                             Path.home() / '.local/share/keyrings')
+            protected = _controller_paths(cfg, settings_file)
             # build_command mounts the system runtime read-only. Secrets must be outside it.
             if any(path.is_relative_to(Path(system).resolve()) for system in ('/usr', '/bin', '/lib', '/lib64', '/sbin')
                    for path in (*protected, cfg.hermes_install.parent.parent, Path.home())):
@@ -295,8 +304,7 @@ class HermesChat:
             for source in sources:
                 if any(_overlaps(source, private) for private in protected):
                     raise ValueError('El runtime se solapa con datos privados del controlador')
-            self._protected = (*protected, *owner_private, cfg.hermes_source, cfg.hermes_install.parent.parent,
-                               cfg.memory_venv, _PACKAGE)
+            self._protected = protected_workspace_paths(cfg, settings_file)
             self._spec = load_policy(cfg.policy, project, protected_paths=self._protected, workspace_only=True)
             if ((expected_workspace is not None and Path(expected_workspace) != self._spec.workspace)
                     or (expected_space is not None and expected_space != cfg.space)):

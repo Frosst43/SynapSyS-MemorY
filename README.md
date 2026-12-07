@@ -58,6 +58,10 @@ manuales pendientes y no certifica una version estable.
 La rama experimental incluye una unidad de usuario para systemd y pruebas
 de recuperacion y lectura MCP. [Pilotos, despliegue y pendientes de v1](docs/PERSISTENCE_PILOT.md)
 
+## Chats de Hermes por proyecto
+
+En Linux, el gateway de Hermes preparado permite elegir una carpeta registrada en **Nuevo chat**. Cada conversación recibe su propio entorno, historial y permiso de Memory. El propietario controla por separado la escritura de archivos y recuerdos, y revisa las consultas entre proyectos desde el panel. La guía incluye el registro de carpetas, el arranque del gateway y las pruebas con Hermes real. [Configurar chats de Hermes por proyecto](docs/HERMES_PROJECT_CHATS.md)
+
 ## Panel de administración local
 
 Desde una instalación con el extra de escritorio, abre **SynapSyS-MemorY — Administración**

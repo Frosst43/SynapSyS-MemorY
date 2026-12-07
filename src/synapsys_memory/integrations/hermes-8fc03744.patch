@@ -1,0 +1,866 @@
+diff --git a/gateway/run_runtime.py b/gateway/run_runtime.py
+index d3110b1d2ff37b1a97a88b6d468f7b7f18f86a13..b9e7b6f37683d17b9cd7f06a79e5abf7a22d39b4 100644
+--- a/gateway/run_runtime.py
++++ b/gateway/run_runtime.py
+@@ -337,7 +337,8 @@ def stop_authority_turns(authority, *, in_process=False, reason=None):
+     with that cause; a worker already stopped (the user's Stop came first) keeps none. A worker
+     still being spawned gets the same Stop and cause through latches (``_stop_spawning_managed``)."""
+     from persistence.core.errors import AuthorityRefusal
+-    signalled = 0
++    from gateway.synapsys_projects import stop_all
++    signalled = stop_all(authority)
+     workers = getattr(authority, '_managed_workers', {})
+     for worker in list(workers.values()):
+         if worker.closed.is_set() or (getattr(worker, 'stop', None) is not None and worker.stop.is_set()):
+diff --git a/gateway/session_authority.py b/gateway/session_authority.py
+index f688475451921e3f2d9f681b5c13f6bf559aa6fc..b78d4f9a00ed873d1de4f234d961f939ad25cbd2 100644
+--- a/gateway/session_authority.py
++++ b/gateway/session_authority.py
+@@ -430,6 +430,9 @@ class SessionAuthority:
+                 del live.subscribers[subscription]
+         from gateway.session_presence import detached
+         detached(self, transport, session_id)
++        if not live.subscribers:
++            from gateway.synapsys_projects import retire
++            retire(self, session_id)
+ 
+     async def detach(self, actor, subscription_id, *, end_reason=None, orphaned=False):
+         for session_id, live in self.sessions.items():
+@@ -443,6 +446,8 @@ class SessionAuthority:
+                     from gateway.session_presence import detached
+                     detached(self, transport, session_id)
+                 if not live.subscribers:
++                    from gateway.synapsys_projects import drop_session
++                    await drop_session(self, session_id)
+                     from gateway.session_local_mcp import release_editor_mcp
+                     live.detaching += 1  # unwatched off the loop, its close not yet pending: not retirable
+                     try:
+@@ -752,6 +757,9 @@ class SessionAuthority:
+     async def _submit(self, actor, request, *, queue_only=False, _kanban_card=None, replaces=None, supersedes=None,
+                       api_target=None, hosted=None):
+         self._require_admission_open(queue_only=queue_only)
++        from gateway.synapsys_projects import protected, require_text
++        if protected(self, request.ref):
++            require_text(request.payload)
+         if (request.intent != 'queue' or not {'text'} <= set(request.payload) <= {
+                 'text', 'attachments', 'finite', 'unattended', 'surface', 'voice_context', 'interrupted',
+                 'voice_turn', 'display_kind', 'title_preview', 'turn_author', 'api_text', 'model_override', 'clarify_batch',
+@@ -981,6 +989,9 @@ class SessionAuthority:
+         handle = self._handle(ref)
+         if handle.execution_generation != generation:
+             raise AuthorityRefusal('stale_generation')
++        from gateway.synapsys_projects import interrupt as interrupt_project
++        if await interrupt_project(self, ref, generation):
++            return self._handle(ref)
+         live, agent = self.sessions[ref.session_id], None
+         if handle.execution_state == 'running':
+             # Latches are written under the lock adopt_agent takes on the executor thread, BEFORE the
+diff --git a/gateway/session_controls.py b/gateway/session_controls.py
+index 2c124f57247155ccab43aba4c17b4aac5b422878..b077c06eb0fb6078c40d33875c13789220ed7cd9 100644
+--- a/gateway/session_controls.py
++++ b/gateway/session_controls.py
+@@ -316,6 +316,8 @@ class AuthorityConnection:
+         handlers.update(onboarding_handlers(self))
+         from gateway.session_stored_reads import handlers as stored_read_handlers
+         handlers.update(stored_read_handlers(self))
++        from gateway.synapsys_catalog import handlers as project_catalog
++        handlers.update(project_catalog(self))
+         return handlers
+ 
+     async def dispatch(self, request):
+@@ -383,6 +385,8 @@ class AuthorityConnection:
+             await adopt_before_restore(authority, ref.session_id)
+         handlers = self.handlers()
+         try:
++            from gateway.synapsys_projects import guard_rpc
++            guard_rpc(self.authority, ref, method)
+             from gateway.session_group_controls import GROUP_METHODS, dispatch_group_control
+             # Every handler reads config/jobs/policy for the OWNING profile: enter its home so
+             # ``_load_gateway_config`` / ``build_policy(get_hermes_home())`` never snapshot the
+diff --git a/gateway/session_ingress.py b/gateway/session_ingress.py
+index 35c2534c5323d836129513fac46be3555fa4303e..bfdb4d72ec31ff71afb17c28926f26496c475c48 100644
+--- a/gateway/session_ingress.py
++++ b/gateway/session_ingress.py
+@@ -304,6 +304,9 @@ async def execute_admission(authority, ref, row):
+         return noted
+     from gateway.session_policy import policy_for_source
+     policy = policy_for_source(authority.runner, authority.sessions[ref.session_id].source)
++    from gateway.synapsys_projects import execute, protected
++    if protected(authority, ref):
++        return await execute(authority, ref, row, policy)
+     if policy is not None and policy.source == 'cron':
+         from gateway.session_cron import execute
+         return await execute(authority, ref, row, policy)
+diff --git a/gateway/session_local.py b/gateway/session_local.py
+index 303c4e72b037f16518e71b86ab313dc2afb13e8b..465e9c3ba240c54cf80d6d3227a073c656f96e11 100644
+--- a/gateway/session_local.py
++++ b/gateway/session_local.py
+@@ -384,6 +384,8 @@ def stage_local_session(authority, actor, params, *, trusted_policy=None, truste
+             if key is None or not hmac.compare_digest(key, params.get('api_key') or ''):
+                 raise AuthorityRefusal('admission_conflict')
+         return restore_local_session(authority, sid)
++    from gateway.synapsys_projects import bind
++    policy = bind(policy, params, authority)
+     from gateway.session_policy import launch_skills
+     if launch_skills(params) and skills_prompt is None:
+         # `-s` is rendered off-loop by the RPC handler (render_launch_skills); a caller that
+diff --git a/gateway/session_mutations.py b/gateway/session_mutations.py
+index f32e375cb98d166d7d6bf3121b087b9d9b65eb32..645321351f47ee4e59fdc18b136624172edc406c 100644
+--- a/gateway/session_mutations.py
++++ b/gateway/session_mutations.py
+@@ -466,5 +466,8 @@ def retire_live_sessions(authority, session_ids, *, require_fence=False):
+     release_editor_mcp(authority, session_ids)
+     from gateway.session_worker_construct import release_session_prefill
+     release_session_prefill(authority, session_ids)
++    from gateway.synapsys_projects import retire
++    for sid in session_ids:
++        retire(authority, sid)
+     if fence_error is not None and require_fence:
+         raise AuthorityRefusal('storage_unavailable') from fence_error
+diff --git a/gateway/session_policy.py b/gateway/session_policy.py
+index 55a0daf5eb6954e9f2906edb3f1c2423f68ba942..a79fb1a888352f9b2825a6be87c1383cbee882d2 100644
+--- a/gateway/session_policy.py
++++ b/gateway/session_policy.py
+@@ -168,6 +168,8 @@ class LocalSessionPolicy:
+     # An ACP session's edit approval (``session.mutate edit_policy``; main's ACP modes): ``ask`` (Default),
+     # ``workspace_session`` (Accept Edits) or ``session`` (Don't Ask). Sensitive paths always ask.
+     edit_approval_policy: str = 'ask'
++    synapsys_project: str | None = None
++    synapsys_space: str | None = None
+ 
+     def client_env(self):
+         return None if self.client_env_json is None else json.loads(self.client_env_json)
+diff --git a/gateway/session_results.py b/gateway/session_results.py
+index 310a4c222801a38869457d39defae97761e90a40..277996036450f8947abf53852bdb71969742eeaa 100644
+--- a/gateway/session_results.py
++++ b/gateway/session_results.py
+@@ -65,7 +65,11 @@ def prepare_result(row, response, outcome, result=None):
+         value['completed'] = False
+     # Compact before redacting, so the walk covers this turn's output, not every earlier turn.
+     from session_rules.results import compact_result
+-    return outcome, _redacted(compact_result(result, user_message=row['payload'].get('text')))
++    stored = _redacted(compact_result(result, user_message=row['payload'].get('text')))
++    from persistence.authority.admissions import ProjectTurn
++    if isinstance(result, ProjectTurn):
++        stored = ProjectTurn(stored, _redacted(result.transcript))
++    return outcome, stored
+ 
+ 
+ def finish_result(store, *, epoch, row, response, outcome, result=None, prepared=None, transfers=None):
+diff --git a/gateway/session_worker_construct.py b/gateway/session_worker_construct.py
+index 705089c763e984f597b611effd6f12d0aca75f0a..b50436a239c6d1c9fdb744dc9599332a47924f35 100644
+--- a/gateway/session_worker_construct.py
++++ b/gateway/session_worker_construct.py
+@@ -106,7 +106,7 @@ def stage_session_prefill(authority, policy, receipt):
+     retry or conflicting create never replaces the winner's, and a refused or failed create leaves
+     nothing. Never evicted by other sessions; ``release_session_prefill`` drops it with the session."""
+     staged = StagedReceipt(receipt)
+-    if not policy.ignore_user_config:
++    if not policy.ignore_user_config and not policy.synapsys_project:
+         staged.on_create = _PrefillPublication(authority, policy, receipt['session_id'])
+     return staged
+ 
+diff --git a/gateway/synapsys_catalog.py b/gateway/synapsys_catalog.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3292c2d32d2a11b93ac07868d41b0420da494857
+--- /dev/null
++++ b/gateway/synapsys_catalog.py
+@@ -0,0 +1,128 @@
++"""The native Desktop project sidebar over the owner's registered workspaces."""
++import asyncio
++from functools import partial
++
++from persistence.core.errors import AuthorityRefusal
++
++METHODS = frozenset({
++    'projects.create', 'projects.list', 'projects.get', 'projects.tree', 'projects.project_sessions', 'projects.for_cwd',
++    'projects.set_active', 'projects.discover_repos', 'projects.record_repos',
++})
++ACTIVE = 'synapsys:desktop-active-project'
++
++
++def handlers(connection):
++    return {method: partial(dispatch, connection, method) for method in METHODS}
++
++
++async def dispatch(connection, method, ref, params):
++    from tui_gateway.ws_legacy_fallback import legacy_fallback_allowed
++    if not legacy_fallback_allowed(connection.actor, method):
++        raise AuthorityRefusal('permission_denied')
++    if method == 'projects.create':
++        if not is_local_owner(connection):
++            raise AuthorityRefusal('permission_denied', detail=(
++                'Usa la Webapp local o ejecuta synapsys-memory-hermes register PROYECTO /ruta/carpeta.'))
++    try:
++        if method == 'projects.create':
++            return await asyncio.to_thread(create, connection.authority, params)
++        return await asyncio.to_thread(read, connection.authority, method, params)
++    except AuthorityRefusal:
++        raise
++    except Exception as exc:
++        raise AuthorityRefusal('storage_unavailable', detail='Registro de proyectos no disponible.') from exc
++
++
++def is_local_owner(connection):
++    from ipaddress import ip_address
++    from gateway.owner_identity import host_owner_subject
++    ws = getattr(connection.transport, '_ws', None)
++    if (connection._operator is not True or 'session:operator' not in connection.actor.capabilities
++            or connection.actor.subject != host_owner_subject() or ws is None):
++        return False
++    headers = getattr(ws, 'headers', {})
++    if any(key.lower() in ('forwarded', 'x-forwarded-for', 'x-real-ip') for key in headers):
++        return False
++    try:
++        return ip_address(ws.client.host).is_loopback
++    except (AttributeError, ValueError):
++        return False
++
++
++def create(authority, params):
++    from pathlib import Path
++    from gateway.synapsys_projects import _runtime, _registry
++    _runtime()
++    from synapsys_memory.hermes_adapter import register_project
++    project = params.get('slug') or params.get('name')
++    roots = params.get('folders') or []
++    primary = params.get('primary_path')
++    if not isinstance(roots, list) or not all(isinstance(v, str) for v in roots):
++        raise AuthorityRefusal('invalid_params', field='folders')
++    if primary is not None and not isinstance(primary, str):
++        raise AuthorityRefusal('invalid_params', field='primary_path')
++    paths = set(roots + ([primary] if primary else []))
++    if len(paths) != 1 or not Path(next(iter(paths))).is_absolute():
++        raise AuthorityRefusal('invalid_params', field='folders', detail='Elige una carpeta absoluta para este proyecto.')
++    workspace = next(iter(paths))
++    settings, cfg, registered = _registry()
++    try:
++        # A retry returns the existing binding with its original mode and exclusions.
++        existing = registered.get(project)
++        if existing is None:
++            register_project(settings, project, workspace, writable=cfg.new_projects_writable)
++        elif existing.get('workspace') != workspace:
++            raise ValueError('existing binding')
++    except (ValueError, RuntimeError, OSError) as exc:
++        raise AuthorityRefusal('invalid_params', field='folders', detail=(
++            'No se pudo registrar: usa un identificador válido y una carpeta apta sin otra asignación.')) from exc
++    if params.get('use') is True:
++        read(authority, 'projects.set_active', {'id': project})
++    return read(authority, 'projects.get', {'id': project})
++
++
++def read(authority, method, params):
++    from gateway.session_persistence import authority_persistence
++    from gateway.synapsys_projects import workspace_options
++    projects = workspace_options()['projects']
++    by_id = {p['id']: p for p in projects}
++    store = authority_persistence(authority)
++    active = store.state_meta.get(ACTIVE)
++    active = active if active in by_id else None
++    if method == 'projects.list':
++        return {'projects': projects, 'active_id': active}
++    if method == 'projects.get':
++        if params.get('id') not in by_id:
++            raise AuthorityRefusal('not_found')
++        return {'project': by_id[params['id']]}
++    if method == 'projects.set_active':
++        active = params.get('id') or None
++        if active is not None and active not in by_id:
++            raise AuthorityRefusal('not_found')
++        store.state_meta.set(ACTIVE, active or '')
++        return {'active_id': active}
++    if method == 'projects.for_cwd':
++        cwd = params.get('cwd') or ''
++        return {'project': next((p for p in projects if p['primary_path'] == cwd), None),
++                'cwd': cwd, 'branch': ''}
++    if method in ('projects.discover_repos', 'projects.record_repos'):
++        result = {'repos': [], 'discovery_policy': {'enabled': False, 'roots': [], 'exclude_paths': []}}
++        if method == 'projects.record_repos':
++            result['accepted'] = False
++        return result
++    from persistence.conversation.sessions import SessionOrder, SessionQuery, SessionWindow
++    from tui_gateway.methods_projects import _project_tree_row
++    from tui_gateway.project_tree import build_tree, stamp_profile
++    from tui_gateway.server import _response_profile_name
++    roots = {p['primary_path'] for p in projects}
++    limit = min(10000, max(1, int(params.get('session_limit') or 2000)))
++    rows = store.sessions.list_sessions(
++        SessionQuery(order=SessionOrder.LAST_ACTIVE, min_message_count=1,
++                     include_children=False, include_archived=False), SessionWindow(limit=limit), compact_rows=True)
++    sessions = [_project_tree_row(row) for row in rows if row.session.cwd in roots]
++    tree = build_tree(projects, sessions, [], preview_limit=min(2000, max(1, int(params.get('preview_limit') or 3))),
++                      hydrate=method == 'projects.project_sessions')
++    stamp_profile(tree['projects'], _response_profile_name(params.get('profile')))
++    if method == 'projects.project_sessions':
++        return {'project': next((p for p in tree['projects'] if p['id'] == params.get('project_id')), None)}
++    return {**tree, 'active_id': active}
+diff --git a/gateway/synapsys_projects.py b/gateway/synapsys_projects.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1836625a4a44a26926fbc89ac781a42351f41a20
+--- /dev/null
++++ b/gateway/synapsys_projects.py
+@@ -0,0 +1,375 @@
++"""Owner-selected project isolation for local interactive Hermes sessions."""
++from __future__ import annotations
++
++import asyncio
++import atexit
++from dataclasses import replace
++import os
++from pathlib import Path
++import stat
++import sys
++import threading
++
++from persistence.core.errors import AuthorityRefusal
++
++
++_IMPORT_LOCK = threading.Lock()
++_VERIFIED_PACKAGE = None
++INTERACTIVE = frozenset({'gui', 'tui', 'cli', 'acp', 'tool', 'oneshot', 'local'})
++SAFE_SESSION_METHODS = frozenset({
++    'session.info', 'session.resume', 'session.detach', 'session.transcript',
++    'session.history', 'session.stats', 'session.events.since', 'session.interrupt',
++    'session.title', 'session.rename', 'prompt.submit', 'prompt.receipt',
++    'prompt.cancel', 'prompt.resolve_unknown', 'session.attach',
++})
++# Neither process can assign row IDs or persistence annotations in the other store.
++MESSAGE_FIELDS = ('role', 'content', 'tool_calls', 'tool_call_id', 'tool_name',
++                  'finish_reason', 'reasoning', 'reasoning_content', 'reasoning_details',
++                  'codex_reasoning_items', 'codex_message_items')
++
++
++def denied(detail):
++    return AuthorityRefusal('permission_denied', field='cwd', detail=detail)
++
++
++def _raise_walk_error(exc):
++    raise exc
++
++
++def _runtime():
++    global _VERIFIED_PACKAGE
++    site = os.environ.get('SYNAPSYS_HERMES_MEMORY_SITE')
++    if site:
++        from importlib.util import module_from_spec, spec_from_file_location
++        path = Path(site)
++        package = path / 'synapsys_memory'
++        init = package / '__init__.py'
++        if not path.is_absolute() or init != init.resolve(strict=True):
++            raise ValueError('Ruta del runtime no válida')
++        for entry in (init, package, path, *path.parents):
++            st = entry.stat()
++            kind = stat.S_ISREG if entry == init else stat.S_ISDIR
++            if (not kind(st.st_mode) or st.st_uid not in (0, os.geteuid()) or st.st_mode & 0o022):
++                raise ValueError('Ruta del runtime no confiable')
++        with _IMPORT_LOCK:
++            if _VERIFIED_PACKAGE != package:
++                for folder, dirs, names in os.walk(package, onerror=_raise_walk_error):
++                    for name in (*dirs, *names):
++                        child = Path(folder) / name
++                        st = child.lstat()
++                        if (not (stat.S_ISDIR(st.st_mode) or stat.S_ISREG(st.st_mode))
++                                or st.st_uid not in (0, os.geteuid()) or st.st_mode & 0o022):
++                            raise ValueError('El paquete instalado contiene un archivo no confiable')
++                _VERIFIED_PACKAGE = package
++            module = sys.modules.get('synapsys_memory')
++            if module is None:
++                spec = spec_from_file_location('synapsys_memory', init,
++                                               submodule_search_locations=[str(package)])
++                module = module_from_spec(spec)
++                sys.modules[spec.name] = module
++                try:
++                    spec.loader.exec_module(module)
++                except BaseException:
++                    del sys.modules[spec.name]
++                    raise
++            if Path(module.__file__).resolve(strict=True) != init:
++                raise ValueError('Origen inesperado del paquete de Memory')
++    from synapsys_memory import hermes_chat, sandbox, secureio
++    return hermes_chat, sandbox, secureio
++
++
++def _registry():
++    chat, sandbox, io = _runtime()
++    default_home = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config')
++    settings = Path(os.environ.get('SYNAPSYS_HERMES_SETTINGS') or
++                    default_home / 'synapsys-memory' / 'hermes-chat.json')
++    if not settings.is_absolute():
++        raise ValueError('Ruta de configuración no válida')
++    cfg = chat.HermesChatSettings.from_file(settings).checked()
++    sandbox._config_file(cfg.policy)
++    doc = io.strict_json_loads(io.read_private(cfg.policy, limit=1024 * 1024))
++    if (not isinstance(doc, dict) or set(doc) != {'schema_version', 'projects'}
++            or type(doc['schema_version']) is not int or doc['schema_version'] != 1
++            or not isinstance(doc['projects'], dict)):
++        raise ValueError('Registro de proyectos no válido')
++    return settings, cfg, doc['projects']
++
++
++def workspace_options():
++    _, _, projects = _registry()
++    rows = []
++    for project, entry in sorted(projects.items()):
++        root = entry['workspace']
++        if not isinstance(root, str) or not Path(root).is_absolute():
++            raise ValueError('Ruta del proyecto no válida')
++        rows.append(dict(id=project, slug=project, name=project, primary_path=root,
++                         archived=False, created_at=0, folders=[dict(path=root, label=None, is_primary=True, added_at=0)]))
++    return dict(projects=rows, repos=[], default_cwd='', home=str(Path.home()), scan_enabled=False)
++
++
++def project_for_cwd(cwd):
++    try:
++        if not isinstance(cwd, str) or not Path(cwd).is_absolute():
++            raise ValueError
++        settings, cfg, projects = _registry()
++        matches = [pid for pid, entry in projects.items() if entry['workspace'] == cwd]
++        if len(matches) != 1:
++            raise ValueError
++        chat, sandbox, _ = _runtime()
++        spec = sandbox.load_policy(cfg.policy, matches[0], workspace_only=True,
++                                   protected_paths=chat.protected_workspace_paths(cfg, settings))
++        if str(spec.workspace) != cwd:
++            raise ValueError
++        return settings, cfg.space, spec.project_id
++    except Exception as exc:
++        raise denied('Selecciona la carpeta exacta de un proyecto autorizado por el propietario.') from exc
++
++
++def route_matches(policy, authority):
++    from gateway.session_route_identity import resolved_route
++    _, settings, _ = _registry()
++    config, model = policy.effective(authority, secrets=False)
++    block = dict(config.get('model') or {})
++    if not block.get('provider') and block.get('base_url'):
++        block['provider'] = 'custom'
++    kind, url = resolved_route(block, config)
++    accepted = {f'http://{host}:{settings.model_port}/v1' for host in ('127.0.0.1', 'localhost')}
++    if (model != settings.model or not (kind == 'custom' or kind.startswith('custom:'))
++            or url.rstrip('/') not in accepted):
++        raise AuthorityRefusal('permission_denied', field='model',
++                               detail='El modelo o el proveedor seleccionados no coinciden con la ruta local autorizada.')
++    return settings.model, settings.model_port
++
++
++def bind(policy, params, authority=None):
++    if policy.source not in INTERACTIVE:
++        return policy
++    if params.get('cwd') != policy.cwd:
++        raise denied('Selecciona la carpeta de un proyecto antes de crear el chat.')
++    _, space, project = project_for_cwd(policy.cwd)
++    route_matches(policy, authority)
++    return replace(policy, synapsys_space=space, synapsys_project=project)
++
++
++def protected(authority, ref):
++    from gateway.config import Platform
++    from gateway.session_policy import policy_for_source
++    live = authority.sessions.get(ref.session_id)
++    source = getattr(live, 'source', None)
++    if source is None:
++        # Authorization may restore a cold local receipt inside the handler. A cold SID must
++        # never make a side operation eligible to execute on the host.
++        return True
++    if source.platform != Platform.LOCAL:
++        return False
++    policy = policy_for_source(authority.runner, source)
++    return policy is None or policy.source in INTERACTIVE or bool(policy.synapsys_project)
++
++
++def guard_rpc(authority, ref, method):
++    from gateway.synapsys_catalog import METHODS
++    if isinstance(method, str) and method.startswith('projects.') and method not in METHODS:
++        raise denied('Los proyectos de este gateway se gestionan en el registro del propietario.')
++    if method == 'llm.oneshot' or (ref.session_id and method not in SAFE_SESSION_METHODS
++                                  and protected(authority, ref)):
++        raise denied('Esta operación no está disponible en un chat de proyecto aislado.')
++
++
++def require_text(payload):
++    if (set(payload) - {'text', 'client', 'finite', 'unattended', 'surface', 'surface_v1',
++                        'local_operator_v1', 'display_v1', 'queued'}
++            or not isinstance(payload.get('text'), str) or not payload['text'].strip()
++            or len(payload['text'].encode()) > 64000):
++        raise denied('El chat aislado admite mensajes de texto de hasta 64000 bytes.')
++
++
++def _message(raw):
++    if not isinstance(raw, dict) or raw.get('role') not in ('user', 'assistant', 'tool'):
++        raise ValueError('Rol de mensaje inesperado')
++    return {key: raw[key] for key in MESSAGE_FIELDS if key in raw}
++
++
++def _history(authority, sid):
++    from gateway.session_persistence import authority_persistence
++    store = authority_persistence(authority)
++    return [_message(row.as_openai_message()) for row in store.messages.read_conversation(sid)]
++
++
++class ChatSlot:
++    """One broker grant per connected gateway SID, with a fixed creation receipt."""
++
++    def __init__(self):
++        self.lock = threading.Lock()
++        self.closed = threading.Event()
++        self.chat = None
++        self.timer = None
++        self.generation = None
++
++    def close(self):
++        atexit.unregister(self.close)
++        self.closed.set()
++        with self.lock:
++            chat, self.chat = self.chat, None
++            timer, self.timer = self.timer, None
++        if timer is not None:
++            timer.cancel()
++        if chat is not None:
++            chat.close()
++
++    def _open(self, runtime, settings, project, policy, expire):
++        if self.closed.is_set():
++            return None
++        chat = runtime.HermesChat.open(settings, project, expected_workspace=policy.cwd,
++                                       expected_space=policy.synapsys_space)
++        with self.lock:
++            if self.closed.is_set():
++                chat.close()
++                return None
++            self.chat = chat
++            if self.timer is not None:
++                self.timer.cancel()
++            self.timer = threading.Timer(chat._cfg.ttl_seconds, expire)
++            self.timer.daemon = True
++            self.timer.start()
++        return chat
++
++    @staticmethod
++    def _check_route(chat, route):
++        if route != (chat._cfg.model, chat._cfg.model_port):
++            raise AuthorityRefusal('permission_denied', field='model',
++                                   detail='La ruta del modelo ha cambiado. Vuelve a seleccionar el modelo autorizado.')
++
++    def turn(self, authority, ref, policy, prompt, expire):
++        settings, space, project = project_for_cwd(policy.cwd)
++        if not policy.synapsys_project or (space, project) != (policy.synapsys_space, policy.synapsys_project):
++            raise denied('La asignación del proyecto ha cambiado. Crea un chat desde su carpeta.')
++        route = route_matches(policy, authority)
++        from gateway.session_persistence import authority_persistence
++        meta = authority_persistence(authority).state_meta
++        revocation = 'synapsys:grant-revoked:' + ref.session_id
++        if meta.get(revocation) is not None:
++            raise AuthorityRefusal('permission_denied', field='grant', detail='Permiso retirado. Crea un chat nuevo.')
++        history = _history(authority, ref.session_id)
++        runtime = _runtime()[0]
++        with self.lock:
++            chat = self.chat
++        if self.closed.is_set():
++            return None
++        if chat is None:
++            chat = self._open(runtime, settings, project, policy, expire)
++        if chat is None:
++            return None
++        self._check_route(chat, route)
++        try:
++            result = chat.turn_result(prompt, history=history)
++        except runtime.GrantRevoked:
++            # A new socket, a fresh worker or an owner restart cannot re-mint an observed revoked grant.
++            meta.set(revocation, '1')
++            raise AuthorityRefusal('permission_denied', field='grant', detail='Permiso retirado. Crea un chat nuevo.') from None
++        except runtime.BrokerRestarted:
++            # Raised only by the authenticated pre-launch handshake. A started model
++            # call, a network failure or a rejection of the grant never enters here.
++            chat.close()
++            chat = self._open(runtime, settings, project, policy, expire)
++            if chat is None:
++                return None
++            self._check_route(chat, route)
++            try:
++                result = chat.turn_result(prompt, history=history)
++            except runtime.GrantRevoked:
++                meta.set(revocation, '1')
++                raise AuthorityRefusal('permission_denied', field='grant', detail='Permiso retirado. Crea un chat nuevo.') from None
++        messages = [_message(m) for m in result['messages']]
++        if (not messages or len(messages) > 1000 or messages[0].get('role') != 'user'
++                or messages[0].get('content') != prompt or messages[-1].get('role') != 'assistant'
++                or not isinstance(result['text'], str)):
++            raise ValueError('El runtime no devolvió el turno completo')
++        return result['text'], messages, result['tokens']
++
++
++def _remove(authority, sid, expected=None):
++    slots = getattr(authority, '_synapsys_chats', {})
++    current = slots.get(sid)
++    if current is None or expected is not None and current is not expected:
++        return None
++    del slots[sid]
++    current.closed.set()
++    return current
++
++
++async def drop_session(authority, sid, expected=None):
++    slot = _remove(authority, sid, expected)
++    if slot is not None:
++        await asyncio.to_thread(slot.close)
++
++
++def retire(authority, sid):
++    slot = _remove(authority, sid)
++    if slot is not None:
++        threading.Thread(target=slot.close, name='synapsys-close', daemon=False).start()
++    return slot is not None
++
++
++def stop_all(authority):
++    slots = getattr(authority, '_synapsys_chats', {})
++    return sum(retire(authority, sid) for sid in tuple(slots))
++
++
++async def interrupt(authority, ref, generation):
++    current = getattr(authority, '_synapsys_chats', {}).get(ref.session_id)
++    if current is None or current.generation is None:
++        return False
++    if current.generation != generation:
++        raise AuthorityRefusal('stale_generation')
++    await drop_session(authority, ref.session_id, current)
++    return True
++
++
++async def execute(authority, ref, row, policy):
++    from persistence.authority.admissions import ProjectTurn
++    sid = ref.session_id
++    rejected = 'El turno aislado no pudo completarse. Verifica el proyecto y el servicio de Memory.'
++    request = row['payload']
++    slots = authority.__dict__.setdefault('_synapsys_chats', {})
++    slot = slots.get(sid)
++    if slot is None:
++        slot = slots[sid] = ChatSlot()
++        atexit.register(slot.close)
++    slot.generation = row['generation']
++    loop = asyncio.get_running_loop()
++    def expire():
++        loop.call_soon_threadsafe(lambda: asyncio.create_task(drop_session(authority, sid, slot)))
++    captured = {'result': {'completed': False, 'messages': [], 'final_response': ''}, 'usage': {}}
++    try:
++        require_text(request)
++        if not authority.sessions[sid].subscribers:
++            await drop_session(authority, sid, slot)
++        if policy is None or not policy.synapsys_project:
++            raise denied('Abre un chat nuevo en una carpeta registrada para ejecutar este turno.')
++        if authority.pending_stops.get(sid) == slot.generation:
++            await drop_session(authority, sid, slot)
++        task = asyncio.create_task(asyncio.to_thread(slot.turn, authority, ref, policy, request['text'], expire))
++        try:
++            result = await asyncio.shield(task)
++        except asyncio.CancelledError:
++            await drop_session(authority, sid, slot)
++            await asyncio.gather(task, return_exceptions=True)
++            raise
++        if slot.closed.is_set() or result is None:
++            captured['result']['interrupted'] = True
++        else:
++            text, messages, tokens = result
++            captured = ProjectTurn({'result': {'final_response': text, 'messages': messages, 'completed': True},
++                                    'usage': tokens if isinstance(tokens, dict) else {}}, messages)
++    except Exception as exc:
++        if isinstance(exc, AuthorityRefusal) and exc.field in ('model', 'grant'):
++            rejected = exc.detail
++        if slot.closed.is_set():
++            captured['result']['interrupted'] = True
++        else:
++            captured['result'].update(failed=True, error=rejected)
++        await drop_session(authority, sid, slot)
++    finally:
++        slot.generation = None
++    authority.pending_results[row['admission_id']] = captured
++    return captured['result']['final_response'] or (rejected if captured['result'].get('failed') else '')
+diff --git a/hermes_cli/web_routers/chat_workspaces.py b/hermes_cli/web_routers/chat_workspaces.py
+index 104a9126414a87f6aa41d7293e767d5418827fd5..72f4289c1ef654d33abd0c4ad3b4be4019a1c37e 100644
+--- a/hermes_cli/web_routers/chat_workspaces.py
++++ b/hermes_cli/web_routers/chat_workspaces.py
+@@ -1,77 +1,34 @@
+-"""Chat workspace picker: which host directories a NEW dashboard chat can start in.
+-
+-The dashboard's ``/chat`` tab used to spawn every fresh TUI in the dashboard process's own
+-launch directory, so from a phone or browser there was no way to say "work in ~/code/foo".
+-This lists the same projects and discovered repositories the Desktop sidebar shows (the
+-per-profile ``projects.db`` plus session-derived and scanned git roots) so the SPA can offer
+-a picker, and ``/api/pty?cwd=`` (``chat_ws``) honours the choice.
+-"""
++"""Owner-registered workspace choices for new dashboard chats."""
+ 
+ from __future__ import annotations
+ 
+-import os
+-from pathlib import Path
+ from typing import Optional
+ 
+ from fastapi import APIRouter, HTTPException
+ 
+-from hermes_cli.web_deps import late
+ from hermes_cli.web_routers._common import http_failure, scoped_to_thread
+ 
+ router = APIRouter()
+ 
+-_open_session_db_for_profile = late("_open_session_db_for_profile", "hermes_cli.web_server_sessions")
+-
+ 
+ def resolve_chat_cwd(raw: Optional[str]) -> Optional[str]:
+-    """Validate a ``?cwd=`` for a fresh chat: an existing host directory, or None when unset.
+-
+-    A dead or relative path fails closed (400) instead of silently falling back to the launch
+-    dir — the user picked a workspace and would otherwise get a session in the wrong place.
+-    """
+-    text = (raw or "").strip()
+-    if not text:
+-        return None
+-    resolved = os.path.abspath(os.path.expanduser(text))
+-    if not os.path.isdir(resolved):
+-        raise HTTPException(status_code=400, detail=f"Working directory does not exist: {text}")
+-    return resolved
++    """Require a registered workspace on every new chat. Resumes use the frozen receipt."""
++    from gateway.synapsys_projects import project_for_cwd
++    from persistence.core.errors import AuthorityRefusal
++    try:
++        project_for_cwd(raw)
++    except AuthorityRefusal as exc:
++        raise HTTPException(status_code=400, detail=exc.detail) from exc
++    return raw
+ 
+ 
+ def _collect_workspaces(profile: Optional[str], scan: bool) -> dict:
+-    # The dashboard hosts the in-process gateway (``web_server`` imports ``tui_gateway.server``
+-    # at startup), so the sidebar's repo-discovery helpers are already bound there.
+-    import tui_gateway.server as gateway
+-    from hermes_cli import projects_db as pdb
+-
+-    # Browsing never bootstraps the owner's session store: a profile whose gateway has not
+-    # yet initialized state.db simply contributes no session-derived roots (``persistence=None``).
+-    try:
+-        persistence = _open_session_db_for_profile(profile, read_only=True)
+-    except HTTPException as exc:
+-        if exc.status_code != 503:
+-            raise
+-        persistence = None
+-    try:
+-        with pdb.connect_closing() as conn:
+-            policy = gateway._repo_discovery_policy()
+-            if scan and policy["enabled"]:
+-                gateway._scan_discovered_repos_remote(conn, policy)
+-            projects = [p.to_dict() for p in pdb.list_projects(conn)]
+-            repos = gateway._discover_repos_payload(
+-                None, conn=conn, backfill=False, include_cached=policy["enabled"], persistence=persistence)
+-    finally:
+-        if persistence is not None:
+-            persistence.close()
+-    default_cwd = gateway._completion_cwd({"profile": profile} if profile else {})
+-    return {
+-        "projects": projects, "repos": repos, "default_cwd": default_cwd,
+-        "home": str(Path.home()), "scan_enabled": bool(policy["enabled"])}
++    from gateway.synapsys_projects import workspace_options
++    return workspace_options()
+ 
+ 
+ @router.get("/api/chat/workspaces")
+ async def get_chat_workspaces(profile: Optional[str] = None, scan: bool = False):
+-    """Projects + discovered repos a fresh chat may start in; ``scan=1`` rescans the
+-    configured discovery roots on the host first (headless installs have no Desktop to do it)."""
++    """List the owner's registered workspaces for the native project picker."""
+     with http_failure("GET /api/chat/workspaces failed", 500, "Failed to list workspaces"):
+         return await scoped_to_thread(profile, lambda: _collect_workspaces(profile, scan))
+diff --git a/hermes_cli/web_routers/chat_ws.py b/hermes_cli/web_routers/chat_ws.py
+index 5864b6f2dfe5e5cee20336a89a505c619cee3001..bf05ac98cdb7673b03fc64e99f95bc72f2a2f14e 100644
+--- a/hermes_cli/web_routers/chat_ws.py
++++ b/hermes_cli/web_routers/chat_ws.py
+@@ -676,7 +676,7 @@ async def gateway_ws(ws: WebSocket) -> None:
+         identity = {**identity, 'profile_scope': 'host'}
+     ticket_home = getattr(ws, "_hermes_ticket_profile_home", None)
+     served = authority
+-    if ticket_home and authority is None:
++    if authority is None:
+         # Only the gateway mints a profile-bound ticket, and it unbinds its authority while the
+         # listener stops: serving the launch profile now would answer the tab for the wrong one.
+         await ws.close(code=1013)
+diff --git a/persistence/authority/admissions.py b/persistence/authority/admissions.py
+index 43026322a2d5f78cd6c925096e53f1dbd51962f9..5cadbfd4f62962aac4db9cf852500957f5452290 100644
+--- a/persistence/authority/admissions.py
++++ b/persistence/authority/admissions.py
+@@ -153,6 +153,13 @@ def raise_gate(gate: AdmissionGate) -> None:
+         raise decided.refusal()
+ 
+ 
++class ProjectTurn(dict):
++    """Owner-only transcript committed with the result, outside its ledger representation."""
++    def __init__(self, value, transcript):
++        super().__init__(value)
++        self.transcript = transcript
++
++
+ @dataclass(frozen=True, slots=True)
+ class TurnBoundary:
+     """The discarded-turn closer ``settle`` runs: ``notice`` is the boundary copy, ``replace_after`` the claim's transcript mark, ``display_metadata`` the error card the boundary carries."""
+diff --git a/persistence/sqlite/authority/_admission_store.py b/persistence/sqlite/authority/_admission_store.py
+index f57a416de609694f81a04035b752ed21b57eb5fd..b9cac3847b55804d40acbdeecd7eafa7ec3616ae 100644
+--- a/persistence/sqlite/authority/_admission_store.py
++++ b/persistence/sqlite/authority/_admission_store.py
+@@ -219,6 +219,15 @@ def return_session_claim(holder, *, epoch: int, admission_id: str, generation: i
+     return holder._execute_write(write)
+ 
+ 
++def _append_project_turn(holder, conn, row, result):
++    from persistence.authority.admissions import ProjectTurn
++    if isinstance(result, ProjectTurn):
++        from ..workers._receipt import _worker_append
++        # The writer annotates inputs with new row IDs. Start unannotated after a rollback.
++        from copy import deepcopy
++        _worker_append(holder, conn, row['target_session_id'], {'messages': deepcopy(result.transcript)})
++
++
+ def settle_session_input(holder, *, epoch: int, admission_id: str, generation: int, outcome: str,
+                          result: dict | None = None, _transfers=None, boundary=None) -> dict:
+     """``boundary`` (a ``TurnBoundary``) closes the turn on its current transcript in this same write, before the
+@@ -234,6 +243,7 @@ def settle_session_input(holder, *, epoch: int, admission_id: str, generation: i
+                 or session['runtime_generation'] != generation):
+             raise AuthorityRefusal('stale_generation')
+         _retire_admission_workers(conn, row, epoch)
++        _append_project_turn(holder, conn, row, result)
+         if boundary is not None:
+             close_discarded_turn(holder, conn, row, boundary.notice, replace_after=boundary.replace_after,
+                                  display_metadata=boundary.display_metadata)
+@@ -422,6 +432,7 @@ def resolve_unknown_session_input(holder, *, epoch: int, admission_id: str, gene
+         outcome = 'interrupted'
+         if _captured is not None and row['owner_epoch'] == epoch:
+             outcome, stored = _captured
++            _append_project_turn(holder, conn, row, stored)
+             if outcome not in ('completed', 'interrupted', 'failed'):
+                 raise AuthorityRefusal('invalid_params')
+             conn.execute('INSERT INTO state_meta(key,value) VALUES(?,?) '
+diff --git a/persistence/sqlite/authority/admissions.py b/persistence/sqlite/authority/admissions.py
+index 730836ff047531346fa361010405b39535c056f6..6a70b3046b00bad1d215df3646c4ee092006389f 100644
+--- a/persistence/sqlite/authority/admissions.py
++++ b/persistence/sqlite/authority/admissions.py
+@@ -134,7 +134,7 @@ class SQLiteAdmissionRepository:
+         with refused():
+             return _record(store.resolve_unknown_session_input(
+                 self._store.holder(), epoch=epoch, admission_id=admission_id, generation=generation, notice=notice,
+-                _captured=None if captured is None else (captured.outcome, dict(captured.result))))
++                _captured=None if captured is None else (captured.outcome, captured.result)))
+ 
+     def compact_api_payloads(self, *, admission_ids: Sequence[str]) -> int:
+         with refused():
+diff --git a/tui_gateway/ws.py b/tui_gateway/ws.py
+index 24cff6d1d104b17b10a131fee7476e64bf309ab3..8e9de12297ae9a798c3d829ac09c3e9583f2533d 100644
+--- a/tui_gateway/ws.py
++++ b/tui_gateway/ws.py
+@@ -404,7 +404,9 @@ async def _dispatch_request(authority_connection: Any, req: Any, req_method: Any
+         return None
+     with serving_local_desktop(getattr(transport, "desktop_local", False)):
+         if authority_connection is None:
+-            return await asyncio.to_thread(server.dispatch, req, transport)
++            return {'jsonrpc': '2.0', 'id': req.get('id'), 'error': {
++                'code': 4001, 'message': 'runtime_unavailable',
++                'data': {'reason': 'runtime_unavailable'}}}
+         resp = await authority_connection.dispatch(req)
+         actor = authority_connection.actor
+         if (_is_unknown_method(resp) and req_method in server._methods
