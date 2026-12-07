@@ -1,0 +1,16 @@
+# Documentación de SynapSyS-MemorY
+
+Para instalar la aplicación o abrir el panel de administración, empieza por la [guía de instalación del repositorio](../README.md).
+
+## Uso y administración
+
+- [Chats de Hermes por proyecto](HERMES_PROJECT_CHATS.md) explica cómo registrar carpetas, asignar permisos y abrir un chat.
+- [Consultas entre proyectos](CROSS_PROJECT_ONE_SHOT_QUERY.md) describe cómo solicitar, revisar y recoger una consulta autorizada una sola vez.
+- [Instalar y arrancar el broker](INSTALAR_BROKER.md) explica cómo preparar el servicio de usuario en Linux.
+- [Operar el broker](PERSISTENCE_PILOT.md) explica cómo consultar sesiones, comprobar la persistencia y validar la conexión de un cliente.
+- [Ejemplos de conectores](../examples/README.md) reúne los fragmentos de configuración de Codex, OpenCode y OpenClaw.
+
+## Referencia técnica
+
+- [Arquitectura y contratos](ARCHITECTURE.md) describe el almacenamiento, el broker y los adaptadores.
+- [Desarrollo y validación](DEVELOPMENT.md) explica cómo preparar un entorno de desarrollo y ejecutar las pruebas.

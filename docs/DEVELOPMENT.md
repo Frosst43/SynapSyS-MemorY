@@ -1,0 +1,29 @@
+# Desarrollo y validación de la candidata 1.0.0rc1
+
+La candidata incluye el motor SQLite y la CLI para Linux y Windows. El broker, el panel y las integraciones con agentes se validan en Linux. Para trabajar desde el código fuente necesitas Python 3.11 o posterior con SQLite FTS5.
+
+## Validar un cambio en Linux
+
+Los comandos se ejecutan desde un clon, en la carpeta que contiene `pyproject.toml`. El extra `mcp` permite probar el adaptador stdio y el extra `panel` habilita las pruebas de la interfaz Qt. La prueba de aislamiento requiere Bubblewrap en `/usr/bin/bwrap` y un sistema que permita crear sus espacios de nombres.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[mcp,panel]'
+.venv/bin/python scripts/validate_release.py
+```
+
+El [validador de la candidata](../scripts/validate_release.py) ejecuta la suite, la negociación MCP por stdio y la comunicación entre Bubblewrap y el broker. Usa datos temporales y escribe los registros y `summary.json` en la carpeta privada que indica al terminar. El resumen distingue los errores de ejecución y los componentes bloqueados por requisitos ausentes.
+
+Para validar por separado el aislamiento entre dos usuarios Linux, hay una comprobación opcional que requiere un entorno de prueba preparado con privilegios para cambiar de UID y la utilidad `setpriv`. [Prueba con dos identidades del sistema](../scripts/verify_os_two_uids.py)
+
+## Alcance en Windows
+
+El flujo de integración continua cubre el motor, la CLI, la recuperación desde copias, las propiedades de los archivos auxiliares de SQLite y los permisos NTFS. Ejecuta las pruebas con Python 3.11 y 3.13 en una carpeta temporal con permisos privados heredables. [Flujo de Windows](../.github/workflows/windows-store.yml) · [Pruebas de portabilidad](../tests/test_store_portability.py)
+
+## Aceptación pendiente de la versión estable
+
+El propietario debe aprobar los proyectos que utilizará a diario. En cada sesión aprobada, comprueba los montajes, las carpetas excluidas, los permisos de archivos y la conexión de OpenCode. Si el despliegue asigna cuentas del sistema distintas al broker y al cliente, revisa qué datos y credenciales puede abrir cada cuenta.
+
+La integración de Hermes dispone de pruebas específicas para las sesiones, los permisos y las consultas entre proyectos. [Validar la integración de Hermes](HERMES_PROJECT_CHATS.md#alcance-y-verificación)
+
+[Volver al índice de documentación](README.md) · [Descargar e instalar](../README.md)

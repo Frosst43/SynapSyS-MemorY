@@ -1,139 +1,130 @@
 # SynapSyS-MemorY
 
-**Memoria local independiente y sin IA interna, para distintos clientes y proyectos.**
+SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recuperarlos por ID o buscar palabras en el título, el texto y las etiquetas. Cada recuerdo pertenece a un espacio y un proyecto. El motor funciona sin modelos de IA, servicios externos ni GPU.
 
-## Estado: 1.0.0-rc1, NO estable
+**Versión 1.0.0rc1.** La candidata está disponible para probar. La publicación estable sigue pendiente de la aceptación de los proyectos de uso diario. [Estado de la versión](docs/DEVELOPMENT.md)
 
-Esta candidata corrige fallos reproducidos sobre `1350b71` (dev5). La rama
-experimental ha validado el cierre coordinado del sandbox al cambiar de
-proyecto y las consultas MCP de OpenCode con Ollama y Strata en proyectos de
-prueba. Hermes también dispone de sesiones y permisos por chat. Las pruebas con proyectos sintéticos cubren el uso simultáneo, las consultas aprobadas y el reinicio del broker. La aceptación de los proyectos de uso diario para una versión estable sigue pendiente.
-[Pilotos y criterios de cierre](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)
+| Quiero… | Plataforma | Por dónde empezar |
+| --- | --- | --- |
+| Guardar y buscar recuerdos desde la terminal | Linux o Windows | [Instalar en Linux](#linux) · [Instalar en Windows](#windows) |
+| Ver recuerdos administrados desde el escritorio | Linux con KDE o GNOME | [Panel de administración local](#panel-de-administración-local) |
+| Dar a un asistente acceso a un proyecto | Linux | [Servicio local y conexiones de agentes](#servicio-local-y-conexiones-de-agentes) |
 
-No incluye LLM, embeddings, Ollama, inferencia ni GPU. La memoria no decide
-que es verdad: guarda y consulta datos suministrados por clientes autorizados.
+## Descargar
 
-## Incluido
+[Descargar el paquete de instalación 1.0.0rc1 (.whl)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl) · [Ver la publicación en GitHub](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc1)
 
-- SQLite local con FTS5/BM25, transacciones, revisiones optimistas y TTL.
-- Broker Unix con tokens por sesion/proyecto y UID real del proceso cliente.
-- Adaptador MCP stdio opcional, CLI y API Python. Sin servidor HTTP publico.
-- Concesiones revocables y limites de sesiones, conexiones y handlers.
-- Migraciones atomicas, backups privados y consistentes, auditoria sin cuerpos.
-- Lanzador Bubblewrap experimental con red desactivada y un unico workspace.
-- Rechazo de directorios solapados, enlaces duros fuera del árbol auditado,
-  archivos especiales y políticas ambiguas.
+Elige tu plataforma a continuación. Los comandos descargan el mismo paquete e instalan el programa en un entorno virtual privado. Si prefieres instalar desde el código, tienes también el ZIP y los comandos de Git al final de esta guía.
 
-## Datos privados frente al codigo publicado
+## Linux
 
-GitHub aloja codigo, pruebas sinteticas y documentacion; no los recuerdos.
-El broker guarda por defecto en `~/.local/state/synapsys-memory/memory.sqlite3`.
-La CLI directa conserva su ruta heredada en
-`~/.local/share/synapsys-memory/memory.sqlite3`; no son la misma base salvo
-configuracion explicita. La integracion de agentes debe utilizar el broker,
-no abrir SQLite directamente.
-
-Manten las bases, tokens y backups fuera del checkout. `.gitignore` es una
-precaucion, no una frontera de seguridad. Un cliente externo puede enviar al
-proveedor de su modelo el texto que recupere: el almacenamiento local por si
-solo no garantiza que todo el procesamiento del cliente sea local.
-
-## Instalacion y validacion local
-
-Python 3.11+ y SQLite con FTS5. Broker/sandbox: Linux recomendado y probado.
+Necesitas Python 3.11 o posterior con el módulo `venv` y una compilación de SQLite con FTS5, que Python usa para las búsquedas. En Debian o Ubuntu, el paquete `python3-venv` proporciona el entorno virtual del Python de la distribución. El motor y la CLI usan la biblioteca estándar.
 
 ```bash
+(umask 077 && mkdir -p "$HOME/.local/opt/synapsys-memory")
+cd "$HOME/.local/opt/synapsys-memory"
 python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[mcp]'
-.venv/bin/python scripts/validate_release.py
+.venv/bin/python -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
 ```
 
-El validador ejecuta una vez la suite y las pruebas MCP y Bubblewrap+broker,
-con bases temporales. No instala dependencias, no ejecuta sudo, no arranca
-modelos ni toca repositorios reales. Escribe evidencias en una carpeta
-privada temporal fuera del repositorio. Un requisito ausente se informa como
-BLOCKED, nunca como PASS. Aunque los componentes pasen, muestra los gates
-manuales pendientes y no certifica una version estable.
+Para guardar un recuerdo de ejemplo y recuperarlo en una segunda ejecución, usa el mismo espacio y proyecto en ambos comandos.
 
-La rama experimental incluye una unidad de usuario para systemd y pruebas
-de recuperacion y lectura MCP. [Pilotos, despliegue y pendientes de v1](docs/PERSISTENCE_PILOT.md)
+```bash
+.venv/bin/synapsys-memory --space demo --project jardin remember "La parcela de prueba se llama Alondra." --title "Nombre de la parcela"
+.venv/bin/synapsys-memory --space demo --project jardin recall Alondra
+```
 
-## Chats de Hermes por proyecto
+El primer comando devuelve el `id` del recuerdo. El segundo devuelve una lista JSON que incluye el mismo `id` y el texto en `body`. La CLI guarda estos datos en `~/.local/share/synapsys-memory/memory.sqlite3`.
 
-En Linux, el gateway de Hermes preparado permite elegir una carpeta registrada en **Nuevo chat**. Cada conversación recibe su propio entorno, historial y permiso de Memory. El propietario controla por separado la escritura de archivos y recuerdos, y revisa las consultas entre proyectos desde el panel. La guía incluye el registro de carpetas, el arranque del gateway y las pruebas con Hermes real. [Configurar chats de Hermes por proyecto](docs/HERMES_PROJECT_CHATS.md)
+Si tu distribución tiene una carpeta compartida por el grupo en esa ruta y la CLI rechaza sus permisos, puedes elegir una base privada en tu carpeta personal. Por ejemplo, crea `mkdir -m 700 "$HOME/mis-recuerdos"` y añade `--db "$HOME/mis-recuerdos/memory.sqlite3"` antes de `--space` en ambos comandos.
+
+## Windows
+
+En Windows puedes usar el motor SQLite, la CLI y sus copias de seguridad. Las integraciones con el broker, el panel, Hermes y Bubblewrap de esta versión requieren Linux.
+
+Instala Python 3.11 o posterior con SQLite FTS5 y el lanzador `py`. Abre PowerShell y ejecuta estos comandos.
+
+```powershell
+$programa = Join-Path $env:LOCALAPPDATA 'Programs\SynapSyS-MemorY'
+$null = New-Item -ItemType Directory -Force -Path $programa
+Set-Location -LiteralPath $programa
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
+```
+
+Guarda la base de ejemplo en el perfil local, en una unidad NTFS con permisos privados heredables. Los comandos siguientes preparan la carpeta en el primer uso y dejan intactos los permisos de cualquier carpeta existente.
+
+```powershell
+$datos = Join-Path $env:LOCALAPPDATA 'SynapSyS-MemorY'
+if (-not (Test-Path -LiteralPath $datos)) {
+    $null = New-Item -ItemType Directory -Path $datos
+    $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    icacls.exe $datos /inheritance:r /grant:r "*${sid}:(OI)(CI)F"
+}
+$db = Join-Path $datos 'memory.sqlite3'
+.\.venv\Scripts\synapsys-memory.exe --db $db --space demo --project jardin remember "La parcela de prueba se llama Alondra." --title "Nombre de la parcela"
+.\.venv\Scripts\synapsys-memory.exe --db $db --space demo --project jardin recall Alondra
+```
+
+El resultado incluye el texto de la parcela y su identificador. En sesiones posteriores, vuelve a indicar la misma ruta con `--db`. El motor comprueba que la carpeta, la base y sus archivos auxiliares tengan permisos privados.
 
 ## Panel de administración local
 
-Desde una instalación con el extra de escritorio, abre **SynapSyS-MemorY — Administración**
-en el menú de aplicaciones o ejecuta `synapsys-memory-panel`. Para probarlo desde el repositorio:
+El panel de Linux muestra los recuerdos administrados por el broker. Si acabas de probar la CLI, sus recuerdos de ejemplo están en una base independiente. Para empezar con una instalación nueva, configura primero el servicio de tu cuenta. [Configurar el broker para el panel](docs/INSTALAR_BROKER.md)
+
+Desde la carpeta del entorno virtual, instala el extra `panel` y abre la ventana. El extra incluye las bibliotecas Qt de PySide6.
 
 ```bash
-.venv/bin/python -m pip install -e '.[panel]'
+.venv/bin/python -m pip install 'synapsys-memory[panel] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
 .venv/bin/synapsys-memory-panel
 ```
 
-Selecciona un espacio y un proyecto para consultar sus recuerdos activos. Puedes
-buscar por título, contenido o etiquetas y seleccionar un recuerdo para leerlo completo.
-Si Memory está apagado, el panel lee una copia privada y temporal de la base local.
-Incluye las escrituras confirmadas que aún están en el archivo WAL. El panel muestra
-los recuerdos guardados por Memory. Los archivos del proyecto siguen en su carpeta.
+Para añadir **SynapSyS-MemorY — Administración** al menú de KDE o GNOME con el dragón rojo, cierra la ventana y ejecuta estos comandos desde la carpeta de instalación. Necesitas `desktop-file-install`, del paquete `desktop-file-utils`, para registrar el lanzador.
 
-Con Memory encendido, puedes borrar el recuerdo seleccionado después de confirmar
-su identidad y revisión. En la pestaña **Solicitudes** puedes revisar el proyecto que
-pregunta, el proyecto de destino y la operación exacta antes de autorizarla para un
-solo uso. Los permisos de escritura del chat siguen limitados a su proyecto de origen.
-Al cerrar el panel, el servicio continúa funcionando. Puedes usarlo con Hermes cerrado.
+```bash
+datos="${XDG_DATA_HOME:-$HOME/.local/share}"
+icono="icons/hicolor/512x512/apps/org.synapsys.MemoryPanel.png"
+install -Dm644 ".venv/share/$icono" "$datos/$icono"
+install -d "$datos/applications"
+desktop-file-install --dir="$datos/applications" \
+  --set-key=Exec --set-value="\"$PWD/.venv/bin/synapsys-memory-panel\"" \
+  .venv/share/applications/org.synapsys.MemoryPanel.desktop
+```
 
-El panel usa el socket administrativo y la base del broker indicados arriba. Abre
-el panel desde tu cuenta de administración local y mantén ese acceso fuera de los
-entornos de los agentes. Para probar con datos aislados, consulta
-`synapsys-memory-panel --help`.
+Abre el panel desde el menú y selecciona un espacio y un proyecto. Con el broker encendido, puedes buscar recuerdos, borrar uno tras confirmar su revisión y aprobar o denegar solicitudes de consulta entre proyectos. Con el broker apagado y una base existente, el panel permite consultar una copia temporal que incluye las escrituras confirmadas en el WAL de SQLite. Puedes cerrar el panel o Hermes mientras el broker sigue funcionando.
 
-## Seguridad y limites de uso
+## Servicio local y conexiones de agentes
 
-Usa un controlador de confianza, credenciales privadas y separacion OS del
-broker y agentes. No concedas al agente acceso directo a SQLite, al socket
-admin, al secreto administrativo ni al archivo de politica.
+El broker es el servicio Linux que conserva los recuerdos administrados en `~/.local/state/synapsys-memory/memory.sqlite3`. Autoriza a cada sesión a trabajar en un espacio y un proyecto. El panel usa la base, la clave administrativa y el socket de este servicio.
 
-Un proyecto por sesion. El proyecto se obtiene de la concesion del broker,
-no de parametros elegidos por el agente. Los nombres de proyectos no tienen
-privilegios especiales. La colaboracion padre/hijo sigue aplazada.
+- **Arrancar el broker.** Crea la clave privada del servicio y configura la unidad de systemd del usuario con el ejecutable de tu `.venv`. [Configurar el servicio de usuario](docs/INSTALAR_BROKER.md)
+- **Conectar un cliente MCP.** Instala el extra `mcp` con el comando de abajo. Entrega al cliente el socket de datos y su concesión de proyecto. Conserva la base, la política, la clave y el socket administrativo en la cuenta que gestiona el servicio. [Ejemplos de configuración de clientes](examples/README.md)
+- **Trabajar con Hermes.** El gateway preparado permite seleccionar una carpeta al crear un chat. Cada conversación recibe su propio entorno y sus permisos. Esta integración usa Bubblewrap en Linux. [Configurar chats de Hermes por proyecto](docs/HERMES_PROJECT_CHATS.md)
 
-Las comprobaciones de rutas y enlaces son un preflight, no una defensa
-contra un proceso no aislado del mismo UID que cambie el host concurrentemente.
-Bubblewrap mantiene la red aislada. El controlador permite autorizar el chat
-de un modelo local mediante un socket privado de la sesión.
-[Acceso restringido al runtime local](docs/PERSISTENCE_PILOT.md#restricted-local-runtime-access)
+Para instalar el adaptador MCP en el entorno Linux de esta guía, ejecuta el siguiente comando.
 
-`backup` es una operacion de administrador que incluye TODA la base, no una
-exportacion por proyecto. No se expone a herramientas MCP ni clientes del
-broker. El borrado activo no elimina backups externos ni garantiza borrado
-forense. Las migraciones no proporcionan downgrade automatico.
+```bash
+.venv/bin/python -m pip install 'synapsys-memory[mcp] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc1/synapsys_memory-1.0.0rc1-py3-none-any.whl'
+```
 
-## Resultados de pruebas y auditoria
+Las bases, los tokens y las copias de seguridad se guardan fuera del repositorio. La operación administrativa `backup` copia la base completa. Si conectas un asistente que usa un proveedor externo, ese asistente puede enviarle el contenido recuperado.
 
-Estado actual (2026-12-06): 237/237 pruebas unitarias y de sockets PASS en
-verificacion local sobre `48a662a`. En la maquina destino,
-`scripts/validate_release.py` confirmo en esa misma revision la suite, el
-handshake MCP por stdio y las pruebas Bubblewrap+broker; los gates que
-siguen abiertos son los de aceptacion manual del piloto
-([restante para v1](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)):
-aprobar los workspaces de uso diario, verificar sus montajes y conexiones,
-y revisar identidades OS separadas en despliegues que las usen.
+## Instalar desde el código
 
-Evidencia historica (auditoria del 2026-11-10, revision dev5): 139/139
-pruebas unitarias y de sockets PASS y prueba con dos UIDs Linux reales PASS.
-En el entorno de esa auditoria no estaban disponibles el SDK MCP ni
-Bubblewrap; esas integraciones se revalidaron despues en el equipo del
-propietario, segun [V1_AUDIT.md](docs/V1_AUDIT.md) y el piloto.
+Descarga y descomprime el código de la candidata, o clona esa revisión con Git. [Descargar el código fuente en ZIP](https://github.com/Frosst43/SynapSyS-MemorY/archive/refs/tags/v1.0.0rc1.zip)
 
-La medicion sintetica de la auditoria con 10.000 recuerdos y 200 consultas
-dio p50 11,384 ms y p95 13,055 ms, sin contar MCP ni un cliente de IA. No
-es una promesa para otro equipo o corpus.
+```sh
+git clone --branch v1.0.0rc1 --depth 1 https://github.com/Frosst43/SynapSyS-MemorY.git
+cd SynapSyS-MemorY
+```
 
-Los [fragmentos de conectores](examples/README.md) no equivalen a integraciones
-validadas ni conceden permisos por si mismos.
+Desde la carpeta que contiene `pyproject.toml`, instala el código local en un entorno virtual.
 
-Los documentos `V02_*` son historicos; este README, `ARCHITECTURE.md` y
-`V1_AUDIT.md` describen el alcance actual. El repositorio publico no cambia la licencia propietaria
-ya declarada en `pyproject.toml`; no se ha elegido una licencia nueva.
+| Plataforma | Crear el entorno | Instalar |
+| --- | --- | --- |
+| Linux | `python3 -m venv .venv` | `.venv/bin/python -m pip install .` |
+| Windows (PowerShell) | `py -3 -m venv .venv` | `.\.venv\Scripts\python.exe -m pip install .` |
+
+Para incluir el panel desde el código en Linux, usa `.venv/bin/python -m pip install '.[panel]'`. Para el adaptador MCP, usa `'.[mcp]'`. Los comandos del menú de escritorio funcionan desde la carpeta donde creaste `.venv`.
+
+[Índice de documentación](docs/README.md) · [Arquitectura y contratos](docs/ARCHITECTURE.md) · [Desarrollo y validación](docs/DEVELOPMENT.md) · [Licencia propietaria declarada en el paquete](pyproject.toml)

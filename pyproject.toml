@@ -12,6 +12,11 @@ license = {text = "Proprietary - all rights reserved"}
 authors = [{name = "Frosst43"}]
 dependencies = []
 
+[project.urls]
+Repository = "https://github.com/Frosst43/SynapSyS-MemorY"
+Documentation = "https://github.com/Frosst43/SynapSyS-MemorY#readme"
+Releases = "https://github.com/Frosst43/SynapSyS-MemorY/releases"
+
 [project.optional-dependencies]
 mcp = ["mcp>=1.28,<2"]
 panel = ["PySide6-Essentials>=6.8,<7"]
@@ -27,10 +32,12 @@ synapsys-memory-hermes = "synapsys_memory.hermes_adapter:main"
 synapsys-memory-panel = "synapsys_memory.admin_panel:main"
 
 [tool.setuptools.package-data]
-synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE"]
+synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "assets/*.png"]
 
 [tool.setuptools.data-files]
 "share/applications" = ["examples/desktop/org.synapsys.MemoryPanel.desktop"]
+"share/icons/hicolor/512x512/apps" = ["src/synapsys_memory/assets/org.synapsys.MemoryPanel.png"]
+"share/synapsys-memory" = ["examples/systemd/synapsys-memory-broker.service"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
