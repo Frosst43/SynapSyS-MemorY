@@ -146,7 +146,8 @@ def serve(root, settings_file):
         raise ValueError("La generación activa de Hermes es incompatible")
     env = dict(os.environ, SYNAPSYS_HERMES_SETTINGS=str(settings_file),
                SYNAPSYS_HERMES_MEMORY_SITE=str(Path(__file__).resolve().parents[1]),
-               HERMES_PYTHON_SRC_ROOT=str(root), HERMES_GATEWAY_NO_SUPERVISE="1")
+               SYNAPSYS_HERMES_GATEWAY_ROOT=str(root), HERMES_PYTHON_SRC_ROOT=str(root),
+               HERMES_GATEWAY_NO_SUPERVISE="1")
     for key in ("PYTHONHOME", "PYTHONPATH", "HERMES_INSTALL_ROOT"):
         env.pop(key, None)
     python = str(generation / "bin/python")

@@ -18,7 +18,7 @@ from typing import Any
 from uuid import uuid4
 from contextlib import contextmanager, closing
 
-from .secureio import canonical_path, reserve_private, _private_stat
+from .secureio import canonical_path, reserve_private, _private_stat, _sqlite_directory
 
 SCHEMA_VERSION = 2
 
@@ -116,6 +116,7 @@ def read_approved_bodies(path: str | Path, *, space: str, project: str,
         return []
     path = canonical_path(path)
     try:
+        _sqlite_directory(path.parent, create=False)
         _private_stat(path.lstat(), path=path)
     except FileNotFoundError:
         return []

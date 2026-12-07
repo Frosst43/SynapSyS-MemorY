@@ -114,8 +114,11 @@ def _controller_paths(cfg, settings_file):
 
 
 def protected_workspace_paths(cfg, settings_file=None):
-    private = ('.ssh', '.gnupg', '.config', '.aws', '.kube', '.codex', '.local/share/keyrings')
+    private = ('.ssh', '.gnupg', '.config', '.aws', '.kube', '.codex', '.local/share/keyrings',
+               '.synapsys-memory')
+    gateway_root = os.environ.get('SYNAPSYS_HERMES_GATEWAY_ROOT')
     return (*_controller_paths(cfg, settings_file), *(Path.home() / path for path in private),
+            *((Path(gateway_root).resolve(),) if gateway_root else ()),
             cfg.hermes_source, cfg.hermes_install.parent.parent, cfg.memory_venv, _PACKAGE)
 
 

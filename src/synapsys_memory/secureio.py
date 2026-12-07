@@ -51,14 +51,50 @@ def _private_stat(info: os.stat_result, *, root_allowed: bool = False,
         raise ValueError("Private file requires one regular inode, correct owner and private mode")
 
 
+def _sqlite_directory(directory: Path, *, create: bool) -> None:
+    if os.name == "nt":
+        if create:
+            directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _windows_private_acl(directory, directory=True)
+        return
+
+    # SQLite reopens by name and manages its own journal/WAL/SHM. Protect the
+    # directory entries, including names that do not exist yet. Walk BEFORE
+    # creating anything so an unsuitable ancestor is never populated.
+    uid = os.geteuid()
+    home = Path.home()
+    private_tree = False
+    home_group = None
+    for part in (*reversed(directory.parents), directory):
+        try:
+            info = part.lstat()
+        except FileNotFoundError:
+            if not create:
+                raise
+            part.mkdir(mode=0o700, exist_ok=True)
+            info = part.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid):
+            raise ValueError("SQLite requires a directory tree owned by the user or root")
+        mode = stat.S_IMODE(info.st_mode)
+        if part == directory:
+            if mode & 0o022:
+                raise ValueError("SQLite directory must not be writable by group or others")
+        elif not private_tree and not mode & stat.S_ISVTX:
+            # In a user's group-searchable home, existing group-managed
+            # ancestors rely on that same Unix group being trusted. Do not
+            # extend this exception to other groups or the database directory.
+            if mode & 0o002 or (mode & 0o020 and info.st_gid != home_group):
+                raise ValueError("SQLite directory has a replaceable ancestor")
+        if info.st_uid == uid and not mode & 0o011:
+            private_tree = True
+        if part == home and info.st_uid == uid and not mode & 0o001:
+            home_group = info.st_gid
+
+
 def reserve_private(value: str | Path, *, exclusive: bool = False) -> Path:
     """Reserve a private SQLite file under POSIX mode bits or a verified Windows DACL."""
     path = canonical_path(value)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if os.name == "nt":
-        # SQLite creates WAL, SHM and rollback files itself. Validate the ACL
-        # they will inherit *before* there can be any private content.
-        _windows_private_acl(path.parent, directory=True)
+    _sqlite_directory(path.parent, create=True)
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
     try:
         fd = os.open(path, flags, 0o600)

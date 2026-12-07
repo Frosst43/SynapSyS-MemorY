@@ -161,6 +161,17 @@ class AdminPanelTests(unittest.TestCase):
         self.assertFalse(self.panel.delete.isEnabled())
         self.assertIn('cambió', self.panel.notice.text())
 
+    def test_manual_refresh_discards_an_earlier_request_list_before_selection(self):
+        self.select_request()
+        self.panel._send('requests')
+        previous = self.panel._latest['requests']
+        self.panel._refresh()
+        self.panel._done(previous, 'requests', [self.client.request], '')
+        self.assertEqual(self.panel.request_list.count(), 0)
+        self.assertFalse(self.panel.approve.isEnabled())
+        self.select_request()
+        self.assertEqual(self.panel._review['request_id'], self.client.request['request_id'])
+
     def test_review_escapes_question_and_uses_digest_from_display(self):
         self.select_request()
         question = self.client.request['query']

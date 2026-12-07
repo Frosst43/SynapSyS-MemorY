@@ -309,8 +309,19 @@ class AdminPanel(QMainWindow):
         if 'status' not in self._latest and not self._busy:
             self._send('status')
 
+    def _invalidate_lists(self):
+        for key in ('projects', 'memories', 'get', 'requests', 'review'):
+            self._latest.pop(key, None)
+        self.memory_list.clear()
+        self.request_list.clear()
+        self._reset_record()
+        self._reset_request()
+
     def _refresh(self):
         self._manual = True
+        # A previous decision may already have queued a list reply. Do not let
+        # it repopulate stale, selectable rows while status is being refreshed.
+        self._invalidate_lists()
         self._poll_status()
 
     def _reset_record(self):
@@ -359,12 +370,7 @@ class AdminPanel(QMainWindow):
             self._mode(mode, reason)
             if changed or self._manual:
                 self._manual = False
-                for key in ('projects', 'memories', 'get', 'requests', 'review'):
-                    self._latest.pop(key, None)
-                self.memory_list.clear()
-                self.request_list.clear()
-                self._reset_record()
-                self._reset_request()
+                self._invalidate_lists()
                 if mode in ('online', 'offline'):
                     self.notice.clear()
                     self._send('projects')
@@ -388,6 +394,9 @@ class AdminPanel(QMainWindow):
             else:
                 self._load_requests()
             self._poll_status()
+            return
+        if self._manual:
+            # A fresh status result will request the matching lists.
             return
         if error:
             self.notice.setText('No se pudo completar la lectura. Actualiza el panel para reintentarlo.')
