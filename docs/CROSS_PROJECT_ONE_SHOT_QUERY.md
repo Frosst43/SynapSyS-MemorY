@@ -134,6 +134,16 @@ La recogida prematura, ajena, desconocida, caducada, denegada, cancelada o
 consumida responde con denegacion generica y no permite inferir el estado de
 peticiones de otra sesion.
 
+## Panel de administración y consentimiento
+
+En la pestaña **Solicitudes** del panel de escritorio, selecciona una solicitud
+para ver el proyecto que aporta los recuerdos, el que recibirá los extractos,
+el texto exacto, los límites y la caducidad. Al pulsar **Aprobar consulta**,
+el diálogo muestra la petición completa. Confirmar envía al broker el ID y
+el digest de esa revisión. Puedes denegar una petición pendiente o cancelar
+una aprobación que todavía no se ha consumido. Estas acciones requieren que
+Memory esté encendido. [Instalación del panel](../README.md#panel-de-administración-local)
+
 ## CLI administrativa y consentimiento
 
 Usar los mismos `--admin-socket` y `--admin-key-file` que en el arranque

@@ -58,6 +58,33 @@ manuales pendientes y no certifica una version estable.
 La rama experimental incluye una unidad de usuario para systemd y pruebas
 de recuperacion y lectura MCP. [Pilotos, despliegue y pendientes de v1](docs/PERSISTENCE_PILOT.md)
 
+## Panel de administración local
+
+Desde una instalación con el extra de escritorio, abre **SynapSyS-MemorY — Administración**
+en el menú de aplicaciones o ejecuta `synapsys-memory-panel`. Para probarlo desde el repositorio:
+
+```bash
+.venv/bin/python -m pip install -e '.[panel]'
+.venv/bin/synapsys-memory-panel
+```
+
+Selecciona un espacio y un proyecto para consultar sus recuerdos activos. Puedes
+buscar por título, contenido o etiquetas y seleccionar un recuerdo para leerlo completo.
+Si Memory está apagado, el panel lee una copia privada y temporal de la base local.
+Incluye las escrituras confirmadas que aún están en el archivo WAL. El panel muestra
+los recuerdos guardados por Memory. Los archivos del proyecto siguen en su carpeta.
+
+Con Memory encendido, puedes borrar el recuerdo seleccionado después de confirmar
+su identidad y revisión. En la pestaña **Solicitudes** puedes revisar el proyecto que
+pregunta, el proyecto de destino y la operación exacta antes de autorizarla para un
+solo uso. Los permisos de escritura del chat siguen limitados a su proyecto de origen.
+Al cerrar el panel, el servicio continúa funcionando. Puedes usarlo con Hermes cerrado.
+
+El panel usa el socket administrativo y la base del broker indicados arriba. Abre
+el panel desde tu cuenta de administración local y mantén ese acceso fuera de los
+entornos de los agentes. Para probar con datos aislados, consulta
+`synapsys-memory-panel --help`.
+
 ## Seguridad y limites de uso
 
 Usa un controlador de confianza, credenciales privadas y separacion OS del

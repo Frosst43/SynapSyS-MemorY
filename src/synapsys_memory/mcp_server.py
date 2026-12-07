@@ -144,7 +144,7 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
                                        max_bytes: int = 4096, ttl_seconds: int = 120) -> dict:
             """Pide UNA busqueda en otro proyecto. Solo devuelve un ID pendiente.
 
-            La aprobacion pertenece exclusivamente al propietario en su CLI.
+            El propietario revisa y aprueba desde su panel o CLI de administración.
             limit: 1-5; max_bytes: 256-8192; ttl_seconds: 5-300.
             No enviar tokens ni datos secretos en la consulta.
             """

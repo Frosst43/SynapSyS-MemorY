@@ -18,13 +18,17 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install MCP adapter
-        run: python -m pip install -e '.[mcp]'
+      - name: Install MCP adapter and desktop panel
+        run: python -m pip install -e '.[mcp,panel]'
+      - name: Verify the Qt runtime
+        run: python -c "from PySide6.QtWidgets import QApplication; app = QApplication([])"
       - name: Unit tests
         run: PYTHONPATH=src python -m unittest discover -s tests -v
       - name: Real MCP stdio protocol handshake

@@ -22,6 +22,7 @@ import threading
 import time
 from typing import Any
 
+from .admin_reader import AdminReader
 from .cross_query import CrossQueryPolicy, CrossQueryQueue
 from .policy import ConnectorPolicy
 from .secureio import strict_json_loads
@@ -62,23 +63,23 @@ class BrokerError(RuntimeError):
     """Solicitud rechazada por el broker."""
 
 
-def request(socket_path: str | Path, data: dict[str, Any], *, timeout: float = 3.0) -> dict:
-    """Una peticion JSON por conexion; sin TCP ni servicios de terceros."""
+def _encoded_request(data: dict[str, Any]) -> bytes:
     encoded = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
     if len(encoded) > MAX_MESSAGE:
         raise ValueError("Solicitud demasiado grande")
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.settimeout(timeout)
-        sock.connect(str(socket_path))
-        sock.sendall(encoded)
-        chunks = bytearray()
-        while not chunks.endswith(b"\n"):
-            part = sock.recv(65536)
-            if not part:
-                raise BrokerError("Respuesta incompleta")
-            chunks.extend(part)
-            if len(chunks) > MAX_RESPONSE:
-                raise BrokerError("Respuesta demasiado grande")
+    return encoded
+
+
+def _exchange(sock: socket.socket, encoded: bytes):
+    sock.sendall(encoded)
+    chunks = bytearray()
+    while not chunks.endswith(b"\n"):
+        part = sock.recv(65536)
+        if not part:
+            raise BrokerError("Respuesta incompleta")
+        chunks.extend(part)
+        if len(chunks) > MAX_RESPONSE:
+            raise BrokerError("Respuesta demasiado grande")
     try:
         response = strict_json_loads(chunks)
     except (ValueError, UnicodeError) as exc:
@@ -96,6 +97,23 @@ def request(socket_path: str | Path, data: dict[str, Any], *, timeout: float = 3
             raise ValueError(message)
         raise BrokerError(message)
     return response["result"]
+
+
+def request(socket_path: str | Path, data: dict[str, Any], *, timeout: float = 3.0) -> dict:
+    """Una peticion JSON por conexion; sin TCP ni servicios de terceros."""
+    encoded = _encoded_request(data)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect(str(socket_path))
+        return _exchange(sock, encoded)
+
+
+def _panel_proof(key_hash: bytes, nonce: str, pid: int, db: Path) -> str:
+    # Bind the response to the kernel peer PID as well as the configured DB.
+    # A proxy cannot relay a genuine broker's challenge answer as its own.
+    payload = json.dumps(["synapsys-memory/panel/v1", nonce, pid, str(db.absolute())],
+                         ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    return hmac.digest(key_hash, payload, "sha256").hex()
 
 
 def _peer_uid(connection: socket.socket) -> int:
@@ -207,21 +225,34 @@ class _Server(socketserver.ThreadingUnixStreamServer):
 
 
 class _Handler(socketserver.StreamRequestHandler):
+    def _message(self) -> dict:
+        raw = self.rfile.readline(MAX_MESSAGE + 1)
+        if not raw.endswith(b"\n") or len(raw) > MAX_MESSAGE:
+            raise ValueError("Solicitud incompleta o demasiado grande")
+        value = strict_json_loads(raw)
+        if not isinstance(value, dict):
+            raise ValueError("La solicitud debe ser un objeto")
+        return value
+
     def handle(self) -> None:
-        # One request per connection, and always respond with a bounded JSON line.
+        # One operation per connection, optionally preceded by a panel handshake.
         self.connection.settimeout(3.0)
         try:
-            raw = self.rfile.readline(MAX_MESSAGE + 1)
-            if not raw.endswith(b"\n") or len(raw) > MAX_MESSAGE:
-                raise ValueError("Solicitud incompleta o demasiado grande")
-            message = strict_json_loads(raw)
-            if not isinstance(message, dict):
-                raise ValueError("La solicitud debe ser un objeto")
+            message = self._message()
             peer_uid = _peer_uid(self.connection)
             if self.server.admin:
                 # La clave no sustituye la identidad OS del administrador.
                 if peer_uid != os.geteuid():
                     raise PermissionError("Administrador del broker no autorizado")
+                if set(message) == {"panel_hello"}:
+                    nonce = message["panel_hello"]
+                    if (not isinstance(nonce, str) or len(nonce) != 64
+                            or any(c not in "0123456789abcdef" for c in nonce)):
+                        raise ValueError("Desafio de panel invalido")
+                    broker = self.server.broker
+                    proof = _panel_proof(broker._admin_hash, nonce, os.getpid(), broker.db)
+                    self.wfile.write((json.dumps({"ok": True, "result": proof}) + "\n").encode())
+                    message = self._message()
                 value = self.server.broker._admin(message)
             else:
                 value = self.server.broker._client(message, peer_uid=peer_uid)
@@ -420,6 +451,10 @@ class BrokerDaemon:
             if self._stopping:
                 raise PermissionError("Broker stopping")
             self._prune_sessions()
+            if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget"):
+                if set(msg) != {"admin_key", "action", "args"}:
+                    raise ValueError("Solicitud de panel no valida")
+                return self._panel(action, args)
             if action in ("cross_query_list", "cross_query_show", "cross_query_approve",
                           "cross_query_deny", "cross_query_cancel"):
                 if set(msg) != {"admin_key", "action", "args"}:
@@ -463,6 +498,32 @@ class BrokerDaemon:
                          "peer_uid": g["peer_uid"], "expires_at": int(g["expires_at"])}
                         for s, g in self._sessions.items() if not _expired(g)]
             raise ValueError("Accion admin desconocida")
+
+    def _panel(self, action: str, args: dict):
+        # Called only by the authenticated admin channel, under the broker lock.
+        if action == "panel_status":
+            if args:
+                raise ValueError("Estado no admite argumentos")
+            return {"version": 1}
+        reader = AdminReader(self.db)
+        if action == "panel_projects":
+            return reader.projects(**args)
+        if action == "panel_memories":
+            return reader.memories(**args)
+        if action == "panel_get":
+            return reader.memory(**args)
+        if action != "panel_forget" or set(args) != {"space", "project", "uid", "expected_revision"}:
+            raise ValueError("Se requieren alcance, identificador y revision")
+        revision = args["expected_revision"]
+        if type(revision) is not int or revision < 1:
+            raise ValueError("Se requiere una revision positiva")
+        space, project, uid = args["space"], args["project"], args["uid"]
+        if reader.memory(space, project, uid) is None:
+            return False
+        # The existing transaction rechecks scope and revision and audits the
+        # deletion. An absent project or record must never initialize an empty DB.
+        with MemoryStore(self.db, space=space, project=project, actor="admin-panel") as store:
+            return store.forget(uid, expected_revision=revision)
 
     def _client(self, msg: dict, *, peer_uid: int) -> Any:
         token = msg.get("token")
