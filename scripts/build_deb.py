@@ -22,7 +22,7 @@ def build(wheel: Path, output: Path) -> Path:
     version = match[1]
     debian_version = version.replace("rc", "~rc")
     output.mkdir(parents=True, exist_ok=True)
-    destination = output / f"synapsys-memory_{debian_version}_all.deb"
+    destination = output / f"synapsys-memory_{version}_all.deb"
     if destination.exists():
         raise ValueError(f"El instalador ya existe en {destination}")
     with tempfile.TemporaryDirectory(prefix="synapsys-memory-deb-") as temporary:
