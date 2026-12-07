@@ -11,6 +11,7 @@ import sys
 import unicodedata
 
 from PySide6.QtCore import QObject, QProcess, QThread, QTimer, Qt, Signal, Slot
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
@@ -598,6 +599,8 @@ def main(argv=None):
     if any(paths) and not all(paths):
         parser.error('Para un entorno personalizado, indica --db, --admin-socket y --admin-key-file')
     application = QApplication.instance() or QApplication([sys.argv[0]])
+    application.setDesktopFileName('org.synapsys.MemoryPanel')
+    application.setWindowIcon(QIcon(str(Path(__file__).with_name('assets') / 'org.synapsys.MemoryPanel.png')))
     factory = (lambda: PanelClient(*paths)) if all(paths) else PanelClient.default
     uid = os.geteuid()
     runtime = Path(f'/run/user/{uid}')

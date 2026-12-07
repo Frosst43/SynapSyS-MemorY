@@ -1,7 +1,7 @@
 # Arquitectura y contratos de SynapSyS-MemorY (v1)
 
-Documento vigente para `1.0.0rc1`. Los documentos `V02_*` son historicos;
-`README.md`, este archivo y `V1_AUDIT.md` describen el alcance actual.
+Contratos de la candidata `1.0.0rc1`. Para instalarla, consulta el
+[README del repositorio](../README.md).
 
 ## Contrato de producto: MEMORIA SIN IA
 
@@ -62,7 +62,7 @@ administracion.
 - **Controlador** (`controller_cli.py`, `managed_session.py`): flujo de
   aprobacion del propietario para activar y cambiar de proyecto; al
   cambiar revoca la concesion anterior y confirma el cierre del sandbox
-  antes de emitir la nueva. Evidencia en `PERSISTENCE_PILOT.md`.
+  antes de emitir la nueva.
 
 ### sandbox: `sandbox.py`
 
@@ -127,8 +127,8 @@ explicitos, coincidencia aproximada clasica), SIN IA.
 
 ## Despliegue y verificacion
 
-- Unidad de usuario systemd de ejemplo con clave admin en archivo
-  privado; procedimiento y evidencias en `docs/PERSISTENCE_PILOT.md`.
+- Unidad de usuario systemd con clave administrativa en un archivo
+  privado. [Instalar y arrancar el broker](INSTALAR_BROKER.md)
 - `scripts/validate_release.py` ejecuta suite, handshake MCP stdio y
   pruebas Bubblewrap+broker con bases temporales; informa BLOCKED ante
   requisitos ausentes y no certifica estabilidad.
