@@ -14,12 +14,19 @@ dependencies = []
 
 [project.optional-dependencies]
 mcp = ["mcp>=1.28,<2"]
+panel = ["PySide6-Essentials>=6.8,<7"]
 
 [project.scripts]
 synapsys-memory = "synapsys_memory.cli:main"
 synapsys-memory-mcp = "synapsys_memory.mcp_server:main"
 synapsys-memory-broker = "synapsys_memory.broker_cli:main"
 synapsys-memory-sandbox = "synapsys_memory.sandbox:main"
+
+[project.gui-scripts]
+synapsys-memory-panel = "synapsys_memory.admin_panel:main"
+
+[tool.setuptools.data-files]
+"share/applications" = ["examples/desktop/org.synapsys.MemoryPanel.desktop"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

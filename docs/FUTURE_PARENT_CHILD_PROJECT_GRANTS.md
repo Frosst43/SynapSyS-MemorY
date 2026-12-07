@@ -4,6 +4,16 @@ Fecha: 2026-11-08
 Estado: **decision de producto, APARCADA para una version posterior**.
 No forma parte de v0.2 ni esta implementada.
 
+**Decisión del propietario del 7 de diciembre de 2026.** El modo optativo
+`owner-approved` permite pedir una consulta exacta en cualquier otro proyecto
+del mismo espacio, incluso entre raíces principales independientes. El
+propietario debe aprobar cada consulta y sus límites antes de que se ejecute.
+El broker entrega el resultado una vez a la credencial solicitante.
+El modo predeterminado `registered` conserva el registro de pares de una
+misma raíz. Ambos mantienen las credenciales ordinarias y el sandbox
+ligados a un proyecto. La propuesta de conceder acceso combinado continuo
+permanece aparcada. [Consulta puntual entre proyectos](CROSS_PROJECT_ONE_SHOT_QUERY.md)
+
 ## Clasificacion de proyectos
 
 Cada proyecto tiene un ID inmutable, un tipo y, si corresponde,

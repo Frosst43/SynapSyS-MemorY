@@ -4,11 +4,11 @@
 
 ## Estado: 1.0.0-rc1, NO estable
 
-Esta candidata corrige fallos reproducidos sobre `1350b71` (dev5). No se ha
-fusionado en `main` ni se ha certificado una integracion con un agente real.
-El aislamiento de memoria NO revoca por si solo los permisos de archivos de
-un proceso ya lanzado. El cierre coordinado del sandbox al cambiar de
-proyecto sigue siendo un bloqueo de salida.
+Esta candidata corrige fallos reproducidos sobre `1350b71` (dev5). La rama
+experimental ha validado el cierre coordinado del sandbox al cambiar de
+proyecto y las consultas MCP de OpenCode con Ollama y Strata en proyectos de
+prueba. La validación del despliegue para uso diario sigue pendiente.
+[Pilotos y criterios de cierre](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)
 
 No incluye LLM, embeddings, Ollama, inferencia ni GPU. La memoria no decide
 que es verdad: guarda y consulta datos suministrados por clientes autorizados.
@@ -21,7 +21,8 @@ que es verdad: guarda y consulta datos suministrados por clientes autorizados.
 - Concesiones revocables y limites de sesiones, conexiones y handlers.
 - Migraciones atomicas, backups privados y consistentes, auditoria sin cuerpos.
 - Lanzador Bubblewrap experimental con red desactivada y un unico workspace.
-- Rechazo de directorios solapados, hardlinks, archivos especiales y politicas ambiguas.
+- Rechazo de directorios solapados, enlaces duros fuera del árbol auditado,
+  archivos especiales y políticas ambiguas.
 
 ## Datos privados frente al codigo publicado
 
@@ -54,6 +55,36 @@ privada temporal fuera del repositorio. Un requisito ausente se informa como
 BLOCKED, nunca como PASS. Aunque los componentes pasen, muestra los gates
 manuales pendientes y no certifica una version estable.
 
+La rama experimental incluye una unidad de usuario para systemd y pruebas
+de recuperacion y lectura MCP. [Pilotos, despliegue y pendientes de v1](docs/PERSISTENCE_PILOT.md)
+
+## Panel de administración local
+
+Desde una instalación con el extra de escritorio, abre **SynapSyS-MemorY — Administración**
+en el menú de aplicaciones o ejecuta `synapsys-memory-panel`. Para probarlo desde el repositorio:
+
+```bash
+.venv/bin/python -m pip install -e '.[panel]'
+.venv/bin/synapsys-memory-panel
+```
+
+Selecciona un espacio y un proyecto para consultar sus recuerdos activos. Puedes
+buscar por título, contenido o etiquetas y seleccionar un recuerdo para leerlo completo.
+Si Memory está apagado, el panel lee una copia privada y temporal de la base local.
+Incluye las escrituras confirmadas que aún están en el archivo WAL. El panel muestra
+los recuerdos guardados por Memory. Los archivos del proyecto siguen en su carpeta.
+
+Con Memory encendido, puedes borrar el recuerdo seleccionado después de confirmar
+su identidad y revisión. En la pestaña **Solicitudes** puedes revisar el proyecto que
+pregunta, el proyecto de destino y la operación exacta antes de autorizarla para un
+solo uso. Los permisos de escritura del chat siguen limitados a su proyecto de origen.
+Al cerrar el panel, el servicio continúa funcionando. Puedes usarlo con Hermes cerrado.
+
+El panel usa el socket administrativo y la base del broker indicados arriba. Abre
+el panel desde tu cuenta de administración local y mantén ese acceso fuera de los
+entornos de los agentes. Para probar con datos aislados, consulta
+`synapsys-memory-panel --help`.
+
 ## Seguridad y limites de uso
 
 Usa un controlador de confianza, credenciales privadas y separacion OS del
@@ -66,29 +97,39 @@ privilegios especiales. La colaboracion padre/hijo sigue aplazada.
 
 Las comprobaciones de rutas y enlaces son un preflight, no una defensa
 contra un proceso no aislado del mismo UID que cambie el host concurrentemente.
-Bubblewrap no es por si solo un producto de seguridad completo. La red
-bloqueada impide conectarse directamente al Ollama del host; no desactives el
- aislamiento para eludirlo. Falta integrar un acceso explicitamente autorizado.
+Bubblewrap mantiene la red aislada. El controlador permite autorizar el chat
+de un modelo local mediante un socket privado de la sesión.
+[Acceso restringido al runtime local](docs/PERSISTENCE_PILOT.md#restricted-local-runtime-access)
 
 `backup` es una operacion de administrador que incluye TODA la base, no una
 exportacion por proyecto. No se expone a herramientas MCP ni clientes del
 broker. El borrado activo no elimina backups externos ni garantiza borrado
 forense. Las migraciones no proporcionan downgrade automatico.
 
-## Resultado de la auditoria local
+## Resultados de pruebas y auditoria
 
-139/139 pruebas unitarias y de sockets PASS; prueba con dos UIDs Linux reales
-PASS. Las pruebas MCP y Bubblewrap de dev5 pasaron en el equipo del propietario;
-la revision rc1 debe volver a validar esas integraciones. En el entorno de
-esta auditoria no estan disponibles el SDK MCP ni Bubblewrap.
+Estado actual (2026-12-06): 237/237 pruebas unitarias y de sockets PASS en
+verificacion local sobre `48a662a`. En la maquina destino,
+`scripts/validate_release.py` confirmo en esa misma revision la suite, el
+handshake MCP por stdio y las pruebas Bubblewrap+broker; los gates que
+siguen abiertos son los de aceptacion manual del piloto
+([restante para v1](docs/PERSISTENCE_PILOT.md#remaining-v1-acceptance)):
+aprobar los workspaces de uso diario, verificar sus montajes y conexiones,
+y revisar identidades OS separadas en despliegues que las usen.
 
-La medicion sintetica local con 10.000 recuerdos y 200 consultas dio p50
-11,384 ms y p95 13,055 ms, sin contar MCP ni un cliente de IA. No es una promesa
-para otro equipo o corpus. Ver [auditoria y gates](docs/V1_AUDIT.md).
+Evidencia historica (auditoria del 2026-11-10, revision dev5): 139/139
+pruebas unitarias y de sockets PASS y prueba con dos UIDs Linux reales PASS.
+En el entorno de esa auditoria no estaban disponibles el SDK MCP ni
+Bubblewrap; esas integraciones se revalidaron despues en el equipo del
+propietario, segun [V1_AUDIT.md](docs/V1_AUDIT.md) y el piloto.
+
+La medicion sintetica de la auditoria con 10.000 recuerdos y 200 consultas
+dio p50 11,384 ms y p95 13,055 ms, sin contar MCP ni un cliente de IA. No
+es una promesa para otro equipo o corpus.
 
 Los [fragmentos de conectores](examples/README.md) no equivalen a integraciones
 validadas ni conceden permisos por si mismos.
 
-Los documentos `V02_*` son historicos; este README y `V1_AUDIT.md` describen
-el alcance actual. El repositorio publico no cambia la licencia propietaria
+Los documentos `V02_*` son historicos; este README, `ARCHITECTURE.md` y
+`V1_AUDIT.md` describen el alcance actual. El repositorio publico no cambia la licencia propietaria
 ya declarada en `pyproject.toml`; no se ha elegido una licencia nueva.

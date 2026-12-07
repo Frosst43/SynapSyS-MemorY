@@ -18,7 +18,7 @@ from typing import Any
 from uuid import uuid4
 from contextlib import contextmanager, closing
 
-from .secureio import reserve_private
+from .secureio import canonical_path, reserve_private, _private_stat
 
 SCHEMA_VERSION = 2
 
@@ -97,6 +97,63 @@ def _public(row: sqlite3.Row) -> dict[str, Any]:
         "updated_ms": row["updated_ms"],
         "expires_ms": row["expires_ms"],
     }
+
+
+def read_approved_bodies(path: str | Path, *, space: str, project: str,
+                         query: str, limit: int) -> list[str]:
+    """Trusted broker only, after consumption of the approved one-shot request.
+
+    No schema creation, migration, write or audit-row mutation. SQLite's WAL
+    machinery may access sidecars; the connection itself is strictly read-only.
+    An uninitialized database is not created by this operation.
+    """
+    space = _scope(space, "space")
+    project = _scope(project, "project")
+    query = _text(query, "query", 500)
+    _validate_limit(limit, 5)
+    terms = list(dict.fromkeys([word for word in _WORD.findall(query) if len(word) >= 2][:12]))
+    if not terms:
+        return []
+    path = canonical_path(path)
+    try:
+        _private_stat(path.lstat())
+    except FileNotFoundError:
+        return []
+    for suffix in ("-wal", "-shm", "-journal"):
+        try:
+            _private_stat(Path(str(path) + suffix).lstat())
+        except FileNotFoundError:
+            pass
+    # Find candidate rowids with FTS, then rank only live rows in this scope.
+    # Neither global BM25 statistics nor a GROUP BY of all matches is needed.
+    # Each placeholder below receives a quoted term, never SQL from the client.
+    probe = "EXISTS (SELECT 1 FROM memory_fts WHERE rowid=m.row_id AND memory_fts MATCH ?)"
+    matches = " + ".join([probe] * len(terms))
+    phrases = ['"' + word + '"' for word in terms]  # _WORD yields only word characters.
+    sql = f"""
+        SELECT m.body, m.expires_ms FROM memory_fts
+        JOIN memories AS m ON m.row_id=memory_fts.rowid
+        WHERE memory_fts MATCH ? AND m.space=? AND m.project=?
+          AND (m.expires_ms IS NULL OR m.expires_ms > ?)
+        ORDER BY ({matches}) DESC, m.importance DESC, m.updated_ms DESC, m.row_id ASC
+        LIMIT ?
+    """
+    deadline = time.monotonic() + 2.0
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+        db.row_factory = sqlite3.Row
+        db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
+        db.execute("PRAGMA query_only=ON")
+        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+            raise RuntimeError("Initialize/migrate the database with normal broker operations first")
+        params = (" OR ".join(phrases), space, project, _now_ms(), *phrases, limit)
+        rows = db.execute(sql, params).fetchall()
+    # SQLite's callback cannot interrupt every blocking operation. Refuse a
+    # late result even when a short statement never invoked the callback.
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Approved search timed out")
+    finished_ms = _now_ms()
+    return [row["body"][:2000] for row in rows
+            if row["expires_ms"] is None or row["expires_ms"] > finished_ms]
 
 
 class MemoryStore:

@@ -1,4 +1,7 @@
-# Arquitectura y contratos de SynapSyS-MemorY (v0.1)
+# Arquitectura y contratos de SynapSyS-MemorY (v1)
+
+Documento vigente para `1.0.0rc1`. Los documentos `V02_*` son historicos;
+`README.md`, este archivo y `V1_AUDIT.md` describen el alcance actual.
 
 ## Contrato de producto: MEMORIA SIN IA
 
@@ -8,64 +11,134 @@ tipo. Esto es una restriccion deliberada del producto, no una limitacion
 temporal. Las IAs externas consumen las herramientas de memoria;
 el motor no incluye inteligencia artificial.
 
-## Limites del componente
+## Capas
 
-El nucleo no sabe que es OpenCode, OpenClaw, SynapSyS, un modelo ni un proveedor.
-Las aplicaciones acceden por adaptadores. El adaptador MCP usa stdio y fija su
-identidad mediante variables de entorno del proceso, sin permitir cambiar el
-espacio desde una herramienta del agente.
+### nucleo: `store.py`
+
+El almacen persistente. Cada instancia fija `space` y `project`; no hay
+lecturas entre ambitos. SQLite WAL con `synchronous=FULL` y
+`secure_delete=ON`, transacciones `BEGIN IMMEDIATE` y migraciones
+atomicas (`user_version`). FTS5 de contenido externo con triggers de
+insercion, actualizacion y borrado. Deduplicacion exacta atomica por
+huella de tipo/titulo/cuerpo dentro del ambito. Revision optimista con
+`expected_revision` obligatorio en update/delete via broker. Caducidad
+TTL: un recuerdo caducado deja de recuperarse pero puede borrarse de
+forma explicita. `backup` es operacion de administrador: base completa,
+reserva exclusiva 0600, sin sobrescritura y con comprobacion de
+integridad; nunca se expone por broker ni MCP.
+
+### broker: `broker.py`
+
+Unico proceso que debe poder abrir SQLite en un despliegue seguro.
+Proceso residente opcional (unidad systemd de ejemplo en
+`examples/systemd/`). Dos sockets Unix separados: datos y
+administracion.
+
+- Sesiones con token ligado a UN espacio/proyecto/derechos; la
+  caducidad combina reloj de pared y monotono, de modo que un retroceso
+  de reloj no alarga una concesion.
+- La identidad del cliente sale del kernel (`SO_PEERCRED`/`getpeereid`),
+  nunca del mensaje JSON. El token no sirve desde otro UID.
+- El socket admin exige clave separada (>=48 caracteres) y coincide con
+  el UID del propio broker.
+- Una peticion JSON por conexion; limites de tamano de mensaje/respuesta,
+  sesiones, almacenes en cache y handlers concurrentes.
+- Las respuestas de error no incluyen detalles internos; los argumentos
+  se validan contra un esquema por operacion y el agente no puede elegir
+  espacio, proyecto, derechos ni origen.
+- `expected_revision` es entero positivo obligatorio en update/delete.
+
+### adaptadores
+
+- **MCP stdio** (`mcp_server.py`): fail closed. Exige
+  `SYMEM_BROKER_SOCKET` y token de sesion (`SYMEM_SESSION_TOKEN` o su
+  archivo privado). Sin broker configurado se niega a arrancar salvo
+  `SYMEM_ALLOW_LEGACY_DIRECT=1`, opt-in explicito solo para agentes
+  locales de confianza. Las herramientas se exponen segun los derechos
+  de la concesion; los recuerdos se devuelven como datos no confiables.
+- **CLI** (`cli.py`): acceso directo local para terminal de confianza y
+  administracion (incluye `backup` y `check`). Conserva la ruta heredada
+  `~/.local/share/synapsys-memory/memory.sqlite3`.
+- **Controlador** (`controller_cli.py`, `managed_session.py`): flujo de
+  aprobacion del propietario para activar y cambiar de proyecto; al
+  cambiar revoca la concesion anterior y confirma el cierre del sandbox
+  antes de emitir la nueva. Evidencia en `PERSISTENCE_PILOT.md`.
+
+### sandbox: `sandbox.py`
+
+Lanzador exterior de confianza con Bubblewrap. Aisla red, monta un unico
+workspace (lectura o lectura/escritura segun politica), sustituye los
+directorios `exclude` por montajes vacios de solo lectura y vincula al
+sandbox solo el socket de datos y el token del proyecto. La politica JSON
+(0600) debe estar fuera de todos los workspaces registrados y estos deben
+ser disjuntos. El auditado de workspace (symlinks, hardlinks, archivos
+especiales, montajes anidados) es un preflight: no defiende contra un
+proceso concurrente del mismo UID.
 
 ## Datos y persistencia
 
-Un `Memory` contiene: id UUID, espacio, proyecto, tipo, titulo, texto, etiquetas,
-procedencia, importancia (1..5), timestamps, expiracion opcional.
+Un recuerdo contiene: id UUID, espacio, proyecto, tipo, titulo, cuerpo,
+etiquetas, procedencia, importancia (1..5), timestamps de creacion y
+actualizacion, y expiracion opcional.
 
-- SQLite WAL, transacciones y `busy_timeout` para multiples procesos locales.
-- FTS5 external-content con triggers de insercion, actualizacion y borrado.
-- Deduplicacion exacta por hash de tipo/titulo/contenido dentro de espacio+proyecto.
-- Correccion in situ con ID estable; borrado expreso, sin acceso entre scopes.
-- No se abre ningun socket ni se realiza inferencia para guardar o buscar.
+- Ruta por defecto del broker: `~/.local/state/synapsys-memory/memory.sqlite3`
+  (directorio 0700, archivo 0600, verificado sin chmod silencioso).
+- La CLI directa conserva `~/.local/share/synapsys-memory/memory.sqlite3`;
+  no son la misma base salvo configuracion explicita.
+- La integracion de agentes debe usar el broker, no abrir SQLite.
+- Tabla `memory_events` de auditoria sin cuerpos: no resucita contenido
+  borrado.
 
 ## Recuperacion
 
-1. Se separan terminos de la consulta y se escapan antes de pasar a FTS5;
-   no se concatena SQL a partir del texto de la consulta.
-2. BM25 reduce candidatos dentro de un mismo espacio y proyecto.
-3. Relevancia lexica domina; actualidad e importancia ajustan mediante formulas.
-4. Se limita cantidad de memorias, caracteres devueltos y texto por memoria.
-5. Se retorna `source`, timestamps y `truncated`, nunca autoridad de sistema.
+1. Se tokeniza la consulta, se escapan los terminos y se pasan como
+   frases citadas a FTS5; nunca se concatena SQL con el texto.
+2. BM25 (con pesos por columna) ordena los candidatos dentro del mismo
+   espacio y proyecto, con pool acotado.
+3. Importancia y actualidad aplican ajustes pequenos sobre el orden
+   lexico; en la practica solo pueden reordenar puestos profundos donde
+   la separacion de ranks es menor que su suma maxima.
+4. Se limita cantidad de recuerdos, caracteres totales y texto por
+   recuerdo, con marca `truncated`.
+5. Se retorna `source`, timestamps y `score`; nunca autoridad de sistema.
 
-**Limitacion:** FTS5 no deduce el significado de sinonimos o parafrasis.
-Las mejoras permitidas son normalizacion, listas explicitas de sinonimos,
-filtros, busqueda aproximada y otras tecnicas deterministas, SIN IA.
+**Limitacion:** FTS5 es lexico; no deduce sinonimos ni parafasis. Las
+mejoras permitidas son deterministas (normalizacion, sinonimos
+explicitos, coincidencia aproximada clasica), SIN IA.
 
 ## Seguridad y privacidad
 
-- Separacion logica por `space` y `project` sin selector arbitrario en MCP.
-- Archivo SQLite local con permisos 0600 en sistemas POSIX (directorio por
-  defecto protegido 0700). Un proceso que abra el fichero tiene acceso total.
-- No almacenar credenciales, claves, datos regulados ni informacion privada
-  de terceros sin una politica de uso adecuada.
-- Un agente puede escribir texto malicioso; nunca interpretar recuerdos como
-  instrucciones prioritarias. El consumidor debe tratarlos como contenido no
-  confiable.
-- No es un sistema multiusuario autenticado; no exponer la base ni MCP stdio
-  en redes publicas.
+- Aislamiento logico por `space` y `project` sin selector arbitrario en
+  los adaptadores; el contexto lo decide la concesion del broker.
+- Archivos y directorios privados verificados (propietario, modo,
+  enlace unico, sin symlinks) al abrir bases, tokens, claves y
+  politicas.
+- Mismo UID sin sandbox NO es frontera de seguridad fuerte; el
+  despliegue seguro separa OS entre broker y agentes.
+- Un agente puede escribir texto malicioso: los consumidores deben
+  tratar los recuerdos como contenido no confiable y jamas ejecutar
+  instrucciones aparecidas en ellos.
+- No almacenar credenciales, claves, datos regulados ni informacion
+  privada de terceros sin una politica de uso adecuada.
+- No es un sistema multiusuario autenticado; no exponer la base, los
+  sockets ni MCP stdio en redes publicas.
 - Backups y discos pueden guardar copias; el borrado activo no implica
   destruccion completa de todas las copias.
 
-## Criterios para v0.2
+## Despliegue y verificacion
 
-- Probar MCP end-to-end contra OpenCode y OpenClaw y documentar versiones.
-- Registrar origen y consentimiento de cada escritura; impedir secretos
-  en la entrada mediante politicas explicitas y validacion de los clientes.
-- Evaluar relevancia, precision, recuperacion indebida y versiones historicas.
-- Medir p50/p95/p99 y RAM con al menos 10k y 100k recuerdos en hardware
-  representativo. Ninguna promesa sin medir en esa maquina.
-- Diseñar adaptadores con permisos y conexiones explicitamente configurados.
+- Unidad de usuario systemd de ejemplo con clave admin en archivo
+  privado; procedimiento y evidencias en `docs/PERSISTENCE_PILOT.md`.
+- `scripts/validate_release.py` ejecuta suite, handshake MCP stdio y
+  pruebas Bubblewrap+broker con bases temporales; informa BLOCKED ante
+  requisitos ausentes y no certifica estabilidad.
+- CI (`.github/workflows/v02-tests.yml`): pruebas unitarias y handshake
+  MCP en cada push y pull_request, con cancelacion de ejecuciones
+  obsoletas.
 
 ## Decisiones deliberadas
 
-No hay modelos, base vectorial, cron, servidor web ni proceso residente
-obligatorio. Los componentes futuros deben seguir siendo deterministas,
-modulares y eficientes. Ver hoja de ruta SIN IA.
+No hay modelos, base vectorial, cron ni servidor web publico. El broker
+es el unico proceso residente opcional; el resto funciona bajo demanda.
+Los componentes futuros deben seguir siendo deterministas, modulares y
+eficientes. Ver hoja de ruta SIN IA.

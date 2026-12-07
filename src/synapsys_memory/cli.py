@@ -33,14 +33,16 @@ def build_parser() -> argparse.ArgumentParser:
         action = commands.add_parser(command)
         action.add_argument("id")
         if command == "forget":
-            action.add_argument("--expected-revision", type=int)
+            action.add_argument("--expected-revision", type=int,
+                                help="Revision esperada (opcional en CLI directa; el broker la exige)")
         if command == "audit":
             action.add_argument("--limit", type=int, default=50)
     update = commands.add_parser("update", help="Corregir memoria existente")
     update.add_argument("id")
     update.add_argument("body")
     update.add_argument("--title", default="")
-    update.add_argument("--expected-revision", type=int)
+    update.add_argument("--expected-revision", type=int,
+                        help="Revision esperada (opcional en CLI directa; el broker la exige)")
     commands.add_parser("stats", help="Estadisticas")
     commands.add_parser("check", help="Comprueba la integridad basica de SQLite")
     backup = commands.add_parser("backup", help="Respaldar SQLite")
