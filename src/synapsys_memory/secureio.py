@@ -62,9 +62,7 @@ def _sqlite_directory(directory: Path, *, create: bool) -> None:
     # directory entries, including names that do not exist yet. Walk BEFORE
     # creating anything so an unsuitable ancestor is never populated.
     uid = os.geteuid()
-    home = Path.home()
     private_tree = False
-    home_group = None
     for part in (*reversed(directory.parents), directory):
         try:
             info = part.lstat()
@@ -79,16 +77,10 @@ def _sqlite_directory(directory: Path, *, create: bool) -> None:
         if part == directory:
             if mode & 0o022:
                 raise ValueError("SQLite directory must not be writable by group or others")
-        elif not private_tree and not mode & stat.S_ISVTX:
-            # In a user's group-searchable home, existing group-managed
-            # ancestors rely on that same Unix group being trusted. Do not
-            # extend this exception to other groups or the database directory.
-            if mode & 0o002 or (mode & 0o020 and info.st_gid != home_group):
-                raise ValueError("SQLite directory has a replaceable ancestor")
+        elif mode & 0o022 and not private_tree and not mode & stat.S_ISVTX:
+            raise ValueError("SQLite directory has a replaceable ancestor")
         if info.st_uid == uid and not mode & 0o011:
             private_tree = True
-        if part == home and info.st_uid == uid and not mode & 0o001:
-            home_group = info.st_gid
 
 
 def reserve_private(value: str | Path, *, exclusive: bool = False) -> Path:

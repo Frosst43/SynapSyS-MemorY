@@ -111,7 +111,7 @@ class StorePortabilityTests(unittest.TestCase):
         self.assertEqual([], list(directory.iterdir()))
 
     @unittest.skipIf(os.name == "nt", "POSIX directory modes")
-    def test_group_managed_default_state_tree_under_home_search_barrier(self):
+    def test_group_writable_ancestor_requires_owner_only_search_barrier(self):
         with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as temp:
             home = Path(temp)
             home.chmod(0o750)
@@ -120,11 +120,12 @@ class StorePortabilityTests(unittest.TestCase):
             local.chmod(0o775)
             db = local / "state" / "synapsys-memory" / "fixture.db"
             with patch.dict(os.environ, {"HOME": str(home)}):
-                with MemoryStore(db) as store:
-                    self.assertTrue(store.check_integrity())
-                home.chmod(0o755)
                 with self.assertRaises(ValueError):
                     MemoryStore(db)
+                self.assertEqual([], list(local.iterdir()))
+                home.chmod(0o700)
+                with MemoryStore(db) as store:
+                    self.assertTrue(store.check_integrity())
 
     @unittest.skipIf(os.name == "nt", "POSIX directory modes")
     def test_trusted_directories_and_private_search_barrier(self):
