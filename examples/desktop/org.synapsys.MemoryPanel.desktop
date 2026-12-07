@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SynapSyS-MemorY — Administración
+Comment=Ver recuerdos por proyecto y gestionar consultas autorizadas
+Exec=synapsys-memory-panel
+Icon=drive-harddisk
+Terminal=false
+Categories=Utility;
+Keywords=memoria;recuerdos;proyectos;
