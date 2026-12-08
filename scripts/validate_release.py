@@ -52,7 +52,7 @@ def main() -> int:
         'Linux and /usr/bin/bwrap are required; no unisolated fallback')
     passed = all(s['status']=='PASS' for s in stages)
     summary = dict(
-        version='1.0.0rc5', python=platform.python_version(), platform=platform.platform(),
+        version='1.0.0rc6', python=platform.python_version(), platform=platform.platform(),
         component_tests_passed=passed, stable_release_ready=False, stages=stages,
         manual_gates=[
             'Actual installed AI client, memory adapter and approved runtime inside sandbox',

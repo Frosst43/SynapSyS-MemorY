@@ -4,6 +4,8 @@ Abre **Nuevo chat** sin seleccionar carpeta para conversar con el agente normal 
 
 Al elegir la carpeta de un proyecto autorizado, el gateway fija su espacio, identificador y ruta. En el primer turno abre una concesión privada y arranca el agente en Bubblewrap. Dos chats del mismo proyecto comparten los archivos y recuerdos autorizados de ese proyecto. Cada conversación tiene su propio historial, socket y concesión.
 
+Cada mensaje de un chat de proyecto permite hasta 16 iteraciones del agente. Si Hermes llega al límite y entrega un resumen verificable, el chat muestra **Resumen parcial** y conserva las herramientas utilizadas y sus resultados en el historial. Para seguir un trabajo largo, envía «continúa» en la misma conversación.
+
 | Herramientas | Chat general | Chat de proyecto |
 | --- | --- | --- |
 | Terminal y archivos | Las herramientas habilitadas por Hermes operan con los permisos de su entorno. | La terminal y las herramientas de archivos operan en el sandbox. La carpeta se monta en `/workspace` con los permisos y exclusiones del registro. Las carpetas de los demás proyectos quedan fuera del montaje. |
@@ -28,7 +30,7 @@ synapsys-memory-hermes install --hermes /srv/ejemplo/hermes-gateway
 synapsys-memory-hermes verify --hermes /srv/ejemplo/hermes-gateway
 ```
 
-Si vienes de la rc4, el gateway ya usa el parche de esta versión. Actualiza el panel o el entorno virtual desde el que vayas a activar la guía del perfil.
+Si el gateway ya está conectado con la rc4 o la rc5, espera a que terminen los turnos y actualiza SynapSyS Memory a la rc6 en el entorno virtual que usa el lanzador del gateway. Reinicia el gateway tras la actualización del paquete. Puedes continuar en tus chats de proyecto existentes con los permisos que ya tienen.
 
 Si ya usabas el adaptador de la rc2 o de la rc3, espera a que terminen los turnos, detén el gateway y actualiza Memory en el entorno virtual que usa su lanzador. Ejecuta los mismos comandos `install` y `verify` sobre el checkout original y vuelve a iniciar el gateway. El instalador comprueba los archivos de la integración antes de actualizarlos. Si detecta modificaciones locales en ellos, se detiene. Los historiales, el registro de proyectos y los perfiles se conservan.
 
