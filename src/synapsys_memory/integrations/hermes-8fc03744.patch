@@ -367,10 +367,10 @@ index 0000000000000000000000000000000000000000..199e5ba911a363039c6f2669566502fa
 +        raise refusal('Strata no devolvió una respuesta de texto válida para el chat general.') from exc
 diff --git a/gateway/synapsys_projects.py b/gateway/synapsys_projects.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..dd9f0768d1471772a9117dd2c68df0111df0f554
+index 0000000000000000000000000000000000000000..00173ff6f8f6f496357b9122a487b2976437f4b6
 --- /dev/null
 +++ b/gateway/synapsys_projects.py
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,443 @@
 +"""Owner-selected project isolation for local interactive Hermes sessions."""
 +from __future__ import annotations
 +
@@ -617,11 +617,11 @@ index 0000000000000000000000000000000000000000..dd9f0768d1471772a9117dd2c68df011
 +        if chat is not None:
 +            chat.close()
 +
-+    def _open(self, runtime, settings, project, policy, expire):
++    def _open(self, runtime, settings, project, policy, expire, conversation):
 +        if self.closed.is_set():
 +            return None
 +        chat = runtime.HermesChat.open(settings, project, expected_workspace=policy.cwd,
-+                                       expected_space=policy.synapsys_space)
++                                       expected_space=policy.synapsys_space, conversation=conversation)
 +        with self.lock:
 +            if self.closed.is_set():
 +                chat.close()
@@ -646,7 +646,9 @@ index 0000000000000000000000000000000000000000..dd9f0768d1471772a9117dd2c68df011
 +            raise denied('La asignación del proyecto ha cambiado. Crea un chat desde su carpeta.')
 +        route = route_matches(policy, authority)
 +        from gateway.session_persistence import authority_persistence
-+        meta = authority_persistence(authority).state_meta
++        store = authority_persistence(authority)
++        conversation = (store.scope.hermes_home_key, ref.session_id)
++        meta = store.state_meta
 +        revocation = 'synapsys:grant-revoked:' + ref.session_id
 +        if meta.get(revocation) is not None:
 +            raise AuthorityRefusal('permission_denied', field='grant', detail='Permiso retirado. Crea un chat nuevo.')
@@ -657,7 +659,7 @@ index 0000000000000000000000000000000000000000..dd9f0768d1471772a9117dd2c68df011
 +        if self.closed.is_set():
 +            return None
 +        if chat is None:
-+            chat = self._open(runtime, settings, project, policy, expire)
++            chat = self._open(runtime, settings, project, policy, expire, conversation)
 +        if chat is None:
 +            return None
 +        self._check_route(chat, route)
@@ -671,7 +673,7 @@ index 0000000000000000000000000000000000000000..dd9f0768d1471772a9117dd2c68df011
 +            # Raised only by the authenticated pre-launch handshake. A started model
 +            # call, a network failure or a rejection of the grant never enters here.
 +            chat.close()
-+            chat = self._open(runtime, settings, project, policy, expire)
++            chat = self._open(runtime, settings, project, policy, expire, conversation)
 +            if chat is None:
 +                return None
 +            self._check_route(chat, route)
@@ -782,7 +784,10 @@ index 0000000000000000000000000000000000000000..dd9f0768d1471772a9117dd2c68df011
 +        elif isinstance(exc, PermissionError):
 +            rejected = 'Memory no pudo verificar la identidad o los permisos del chat de proyecto.'
 +        elif isinstance(exc, TimeoutError):
-+            rejected = 'El turno del proyecto superó su plazo de ejecución.'
++            if isinstance(exc, _runtime()[0].TurnIdleTimeout):
++                rejected = str(exc)
++            else:
++                rejected = 'El turno del proyecto superó su plazo de ejecución.'
 +        elif isinstance(exc, (ValueError, RuntimeError)) and str(exc):
 +            # Report diagnostics originating in our installed supervisor. Do not copy model
 +            # replies, request bodies, or arbitrary transport exception strings into the UI.

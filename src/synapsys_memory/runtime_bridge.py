@@ -14,6 +14,7 @@ from socketserver import BaseRequestHandler, TCPServer, ThreadingMixIn, UnixStre
 import struct
 import subprocess
 import sys
+import time
 from threading import BoundedSemaphore, Thread
 
 from .secureio import strict_json_loads
@@ -120,7 +121,18 @@ class _HostServer(_LimitedThreads, UnixStreamServer):
     def __init__(self, path: Path, port: int, model: str) -> None:
         self.port = validate_port(port)
         self.model = validate_model(model)
+        self.last_progress = float("-inf")
         super().__init__(str(path), _ChatHandler)
+
+    def note_progress(self):
+        # The controller pipe carries only liveness, never model or tool content.
+        now = time.monotonic()
+        if now - self.last_progress >= 1:
+            self.last_progress = now
+            try:
+                os.write(sys.stdout.fileno(), b".")
+            except BlockingIOError:
+                pass  # An unread notification is already pending.
 
     def verify_request(self, request, _address):
         credentials = request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("=iii"))
@@ -176,6 +188,8 @@ class _ChatHandler(BaseHTTPRequestHandler):
                 started = True
                 while chunk := response.read1(16384):
                     self.wfile.write(chunk)
+                    if 200 <= response.status < 300:
+                        self.server.note_progress()
         except (OSError, HTTPException):
             if not started:
                 self.send_error(502, "Local runtime unavailable")
@@ -235,6 +249,10 @@ class RuntimeBridge:
         if not select.select([output], [], [], 5)[0] or output.readline() != b"READY\n":
             raise RuntimeError("El puente al runtime local no pudo arrancar")
 
+    def activity_reader(self):
+        # A concurrent close may stop the bridge while the controller is waiting.
+        return os.fdopen(os.dup(self.process.stdout.fileno()), 'rb', buffering=0)
+
     def close(self) -> None:
         if self.process is None:
             return
@@ -257,6 +275,7 @@ def _serve_host(path: Path, port: int, model: str) -> None:
             path.chmod(0o600)
             server.timeout = 0
             print("READY", flush=True)
+            os.set_blocking(sys.stdout.fileno(), False)
             while True:
                 readable, _, _ = select.select([sys.stdin, server], [], [])
                 if sys.stdin in readable:

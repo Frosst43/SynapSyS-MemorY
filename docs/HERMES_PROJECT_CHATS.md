@@ -6,6 +6,10 @@ Al elegir la carpeta de un proyecto autorizado, el gateway fija su espacio, iden
 
 Cada mensaje de un chat de proyecto permite hasta 16 iteraciones del agente. Si Hermes llega al límite y entrega un resumen verificable, el chat muestra **Resumen parcial** y conserva las herramientas utilizadas y sus resultados en el historial. Para seguir un trabajo largo, envía «continúa» en la misma conversación.
 
+Dentro del chat, guarda el plan, los avances y los informes en `/artifacts`. Esta carpeta es privada de la conversación y persiste entre turnos, desconexiones y reinicios del gateway. También se puede escribir en ella cuando `/workspace` está en solo lectura. `/tmp` se vacía al terminar cada ejecución. El propietario encontrará los archivos bajo `hermes-artifacts`, junto a la base del broker, en un subdirectorio propio de ese perfil, conversación y asignación del proyecto.
+
+El supervisor espera hasta ocho minutos consecutivos sin salida del agente ni datos de respuesta del modelo local. La generación activa puede superar los ocho minutos de duración total mientras siga vigente la concesión. Si se agota el plazo de inactividad, el chat indica cuántas operaciones devolvieron resultado y dónde retomar los archivos guardados. La cancelación manual y la caducidad de los permisos siguen deteniendo la ejecución.
+
 | Herramientas | Chat general | Chat de proyecto |
 | --- | --- | --- |
 | Terminal y archivos | Las herramientas habilitadas por Hermes operan con los permisos de su entorno. | La terminal y las herramientas de archivos operan en el sandbox. La carpeta se monta en `/workspace` con los permisos y exclusiones del registro. Las carpetas de los demás proyectos quedan fuera del montaje. |
@@ -30,7 +34,7 @@ synapsys-memory-hermes install --hermes /srv/ejemplo/hermes-gateway
 synapsys-memory-hermes verify --hermes /srv/ejemplo/hermes-gateway
 ```
 
-Si el gateway ya está conectado con la rc4 o la rc5, espera a que terminen los turnos y actualiza SynapSyS Memory a la rc6 en el entorno virtual que usa el lanzador del gateway. Reinicia el gateway tras la actualización del paquete. Puedes continuar en tus chats de proyecto existentes con los permisos que ya tienen.
+Para actualizar un gateway conectado con la rc4, rc5 o rc6, espera a que terminen los turnos, detén el gateway y actualiza Memory en el entorno virtual de su lanzador. Aplica `install` y `verify` al checkout del gateway y vuelve a iniciarlo. Puedes continuar en tus conversaciones existentes.
 
 Si ya usabas el adaptador de la rc2 o de la rc3, espera a que terminen los turnos, detén el gateway y actualiza Memory en el entorno virtual que usa su lanzador. Ejecuta los mismos comandos `install` y `verify` sobre el checkout original y vuelve a iniciar el gateway. El instalador comprueba los archivos de la integración antes de actualizarlos. Si detecta modificaciones locales en ellos, se detiene. Los historiales, el registro de proyectos y los perfiles se conservan.
 

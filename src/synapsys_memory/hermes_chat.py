@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from dataclasses import dataclass, fields, replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,7 +26,7 @@ from .opencode_runtime import private_write
 from .runtime_bridge import (LOOPBACK, RUNTIME_PORT, SANDBOX_SOCKET, RuntimeBridge,
                              validate_model, validate_port)
 from .sandbox import (MemoryBinding, SandboxError, _check_memory_session, _config_file,
-                      _trusted_bwrap, build_command, load_policy)
+                      _trusted_bwrap, build_command, load_policy, _audit_workspace, _reject_nested_mounts)
 from .secureio import canonical_path, read_private, strict_json_loads
 from .store import _scope
 
@@ -39,6 +40,34 @@ _GUEST_HOME = '/run/hermes-home'
 _MEM_PY = '/opt/memory-venv/bin/python'
 _HERMES_PY = '/opt/hermes-venv/bin/python'
 _DEV_BOOT = "import runpy,sys;sys.path.insert(0,'/opt/memory-dev');runpy.run_module(sys.argv.pop(1),run_name='__main__')"
+
+_TURN_IDLE_SECONDS = 480
+_ARTIFACTS = '/artifacts'
+
+
+class TurnIdleTimeout(TimeoutError):
+    """No guest output or traffic from the permitted local model during the idle window."""
+
+
+def _artifact_directory(cfg, spec, conversation):
+    if not isinstance(conversation, tuple) or len(conversation) != 2:
+        raise ValueError('Identidad del chat de Hermes no válida')
+    profile, session_id = conversation
+    if not all(isinstance(value, str) and 0 < len(value) <= 4096 for value in (profile, session_id)):
+        raise ValueError('Identidad del chat de Hermes no válida')
+    binding = [str(cfg.database), str(cfg.policy), cfg.space, spec.project_id, str(spec.workspace),
+               spec.read_only, sorted(spec.excluded_dirs), profile, session_id]
+    digest = hashlib.sha256(json.dumps(binding).encode()).hexdigest()
+    root = cfg.database.parent / 'hermes-artifacts'
+    directory = root / digest
+    for path in (root, directory):
+        canonical_path(path)
+        path.mkdir(mode=0o700, exist_ok=True)
+        info = path.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+                or stat.S_IMODE(info.st_mode) != 0o700 or os.path.ismount(path)):
+            raise SandboxError('Directorio de archivos del chat no válido')
+    return directory
 
 
 class BrokerRestarted(RuntimeError):
@@ -257,6 +286,10 @@ def _guest_config(cfg, module_args=None):
                       'context_length': cfg.context_length}, 'fallback_providers': [],
             'auxiliary': {name: {**local, 'model': cfg.model} for name in
                           ('compression', 'approval', 'review', 'title_generation', 'mcp')},
+            'agent': {'system_prompt': 'Guarda el plan, los avances y los informes que deban sobrevivir '
+                                       'al turno en /artifacts, la carpeta privada de esta conversación. '
+                                       'Comprueba allí el trabajo anterior al retomar una tarea. /tmp es temporal. '
+                                       'Respeta los permisos de /workspace.'},
             'terminal': {'backend': 'local', 'cwd': '/workspace', 'auto_source_bashrc': False},
             'memory': {'memory_enabled': False, 'user_profile_enabled': False,
                        'prefetch_spill_enabled': False, 'provider': ''},
@@ -282,7 +315,7 @@ class HermesChat:
     """One fixed owner-selected project and grant, one private Hermes history per open chat."""
 
     @classmethod
-    def open(cls, settings, project, *, history=None, expected_workspace=None, expected_space=None):
+    def open(cls, settings, project, *, history=None, expected_workspace=None, expected_space=None, conversation=None):
         settings_file = None
         if not isinstance(settings, HermesChatSettings):
             settings_file = Path(settings)
@@ -332,6 +365,7 @@ class HermesChat:
                 if cfg.admin_socket.samefile(cfg.data_socket) or broker_peer != peer_identity(b):
                     raise ValueError('Los canales de datos y administración no corresponden al mismo broker')
             self._grant = 'hermes-' + secrets.token_hex(16)
+            self._grant_deadline = time.monotonic() + cfg.ttl_seconds
             grant = owner_rpc(*self._broker_args, 'grant', session=self._grant, client='hermes-isolated', space=cfg.space,
                                      project=project, rights=cfg.rights, ttl_seconds=cfg.ttl_seconds,
                                      peer_uid=os.geteuid())
@@ -343,6 +377,11 @@ class HermesChat:
             self._stack.callback(self._data.close)
             self._spec = replace(self._spec, memory=MemoryBinding(self._data.path, self._token, cfg.space))
             _check_memory_session(self._spec)
+            if conversation is None:
+                self._artifacts = self._private / 'artifacts'
+                self._artifacts.mkdir(mode=0o700)
+            else:
+                self._artifacts = _artifact_directory(cfg, self._spec, conversation)
             self._bridge = RuntimeBridge(self._private / 'runtime.sock', cfg.model_port, cfg.model)
             self._stack.callback(self._bridge.close)
             self._bridge.start()
@@ -380,7 +419,11 @@ class HermesChat:
         cmd = build_command(self._spec, args, bwrap=self._bwrap)
         pos = cmd.index('--')
         history = ['--ro-bind', str(self._history), '/run/owner-history.json'] if self._history else []
-        cmd[pos:pos] = [*history, *self._mounts, '--ro-bind', str(self._private / 'code'), '/opt/hermes-source',
+        canonical_path(self._artifacts)
+        _reject_nested_mounts(self._artifacts)
+        _audit_workspace(self._artifacts, ())
+        cmd[pos:pos] = ['--bind', str(self._artifacts), _ARTIFACTS, *history, *self._mounts,
+                        '--ro-bind', str(self._private / 'code'), '/opt/hermes-source',
                         '--bind', str(self._home), _GUEST_HOME, '--ro-bind', str(self._config), _GUEST_HOME + '/config.yaml',
                         '--ro-bind', str(prompt_file), '/run/prompt', '--ro-bind', str(self._bridge.path), SANDBOX_SOCKET,
                         '--setenv', 'HERMES_HOME', _GUEST_HOME, '--setenv', 'XDG_DATA_HOME', '/tmp/data',
@@ -425,7 +468,12 @@ class HermesChat:
                     finally:
                         os.close(writer)
                 with os.fdopen(reader, 'rb', buffering=0) as stream:
-                    result = self._read_result(stream, process)
+                    with self._lock:
+                        if self._closed:
+                            raise RuntimeError('El chat se ha cerrado')
+                        activity = self._bridge.activity_reader()
+                    with activity:
+                        result = self._read_result(stream, process, activity)
                 with self._lock:
                     if self._closed:
                         raise RuntimeError('El chat se ha cerrado')
@@ -438,20 +486,37 @@ class HermesChat:
                 self.close()
                 raise
 
-    def _read_result(self, stream, process):
-        deadline = time.monotonic() + 480
+    def _read_result(self, stream, process, activity):
         data = bytearray()
         while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
-                raise TimeoutError('El turno de Hermes superó su plazo')
-            part = stream.read(65536)
-            if not part:
-                break
-            data.extend(part)
-            if len(data) > 4 * 1024**2:
-                raise ValueError('La respuesta de Hermes excede el límite')
-        if process.wait(timeout=max(0.1, deadline - time.monotonic())) != 0:
+            grant_left = self._grant_deadline - time.monotonic()
+            if grant_left <= 0:
+                raise RuntimeError('Caducó el permiso del chat durante el turno. Revisa los archivos guardados en /artifacts.')
+            ready, _, _ = select.select([stream, activity], [], [], min(grant_left, _TURN_IDLE_SECONDS))
+            if not ready and grant_left <= _TURN_IDLE_SECONDS:
+                continue
+            if not ready:
+                finished = 0
+                for line in data.splitlines():
+                    try:
+                        event = strict_json_loads(line)
+                    except (ValueError, UnicodeError, RecursionError):
+                        continue
+                    if isinstance(event, dict) and event.get('type') == 'tool_result':
+                        finished += 1
+                raise TurnIdleTimeout('El turno se detuvo tras 8 minutos sin actividad de Hermes ni del modelo. '
+                                      f'Operaciones de herramienta con resultado recibido: {finished}. '
+                                      'Puedes retomar los archivos guardados en /artifacts.')
+            if activity in ready and not activity.read(65536):
+                raise RuntimeError('Se cerró el puente al modelo local durante el turno')
+            if stream in ready:
+                part = stream.read(65536)
+                if not part:
+                    break
+                data.extend(part)
+                if len(data) > 4 * 1024**2:
+                    raise ValueError('La respuesta de Hermes excede el límite')
+        if process.wait(timeout=max(0.1, min(_TURN_IDLE_SECONDS, self._grant_deadline - time.monotonic()))) != 0:
             raise RuntimeError('Hermes no completó el turno aislado')
         result = transcript = None
         events = []
