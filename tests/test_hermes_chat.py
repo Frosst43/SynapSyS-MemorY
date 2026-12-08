@@ -1,6 +1,7 @@
 """Synthetic Hermes interface exercising real broker grants, namespaces and multi-turn resume."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -35,6 +37,23 @@ def main():
     data = json.loads(state.read_text()) if '--resume' in args else {'id':datetime.datetime.now().strftime('%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:6], 'messages':[]}
     if data['messages']:
         assert args[args.index('--resume')+1] == data['id']
+    if query == 'long-local-response':
+        import urllib.request
+        model = config['model']
+        body = json.dumps({'model':model['default'],'messages':[{'role':'user','content':'sample'}]}).encode()
+        with urllib.request.urlopen(urllib.request.Request(model['base_url']+'/chat/completions',
+                data=body,headers={'Content-Type':'application/json'})) as response:
+            assert response.read() == b'abcdef'
+    artifact = Path('/artifacts/plan.md')
+    if query == 'save-and-stall':
+        assert os.statvfs('/workspace').f_flag & os.ST_RDONLY
+        artifact.write_text('saved progress')
+        print(json.dumps({'type':'tool_result','name':'write_file','is_error':False}),flush=True)
+        time.sleep(120)
+    if query == 'read-artifact':
+        assert artifact.read_text() == 'saved progress'
+    if query == 'separate-artifacts':
+        assert not artifact.exists()
     if query == 'slow':
         Path('/workspace/alive').touch(); time.sleep(120)
     if query == 'fail':
@@ -191,6 +210,45 @@ class HermesChatTests(unittest.TestCase):
             with self.subTest(prompt=prompt), HermesChat.open(self.cfg, 'alpha') as chat:
                 with self.assertRaises(RuntimeError):
                     chat.turn_result(prompt)
+
+    def test_active_model_outlives_idle_window(self):
+        class LocalModel(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers['Content-Length']))
+                self.send_response(200)
+                self.end_headers()
+                for byte in b'abcdef':
+                    self.wfile.write(bytes([byte]))
+                    self.wfile.flush()
+                    time.sleep(.8)
+
+        with HTTPServer(('127.0.0.1', 0), LocalModel) as server:
+            thread = threading.Thread(target=server.handle_request, daemon=True)
+            server.timeout = 12
+            thread.start()
+            cfg = replace(self.cfg, model_port=server.server_port)
+            with HermesChat.open(cfg, 'alpha') as chat, patch('synapsys_memory.hermes_chat._TURN_IDLE_SECONDS', 3):
+                self.assertIn('file-alpha', chat.turn('long-local-response'))
+            thread.join(12)
+
+    def test_artifacts_survive_idle_stop_only_in_same_authorized_chat(self):
+        policy = json.loads(self.cfg.policy.read_bytes())
+        policy['projects']['alpha']['read_only'] = True
+        self.cfg.policy.write_text(json.dumps(policy))
+        identity = ('profile', 'one')
+        with HermesChat.open(self.cfg, 'alpha', conversation=identity) as chat:
+            with patch('synapsys_memory.hermes_chat._TURN_IDLE_SECONDS', 2):
+                with self.assertRaisesRegex(TimeoutError, 'recibido: 1'):
+                    chat.turn('save-and-stall')
+        with HermesChat.open(self.cfg, 'alpha', conversation=identity) as chat:
+            self.assertIn('file-alpha', chat.turn('read-artifact'))
+        for project, owner in [('alpha', ('profile', 'two')), ('alpha', ('another-profile', 'one')),
+                               ('beta', identity)]:
+            with self.subTest(project=project, owner=owner), HermesChat.open(self.cfg, project, conversation=owner) as chat:
+                self.assertIn('file-', chat.turn('separate-artifacts'))
 
     def test_close_cancels_running_turn(self):
         chat = HermesChat.open(self.cfg, 'alpha')

@@ -72,7 +72,7 @@ def inspect_installation(root, *, install=False):
     if any(actual[name] != original for name, (original, _) in entries.items()):
         # A previous release may have installed the same Hermes revision. Compare
         # the entire managed tree, including files untouched by the upgrade.
-        for previous_release in ("rc3", "rc2"):
+        for previous_release in ("rc6", "rc3", "rc2"):
             patch = _packaged_patch(f"hermes-8fc03744-from-{previous_release}.patch")
             upgrade = _manifest(patch)
             if not upgrade.keys() <= entries.keys() or any(

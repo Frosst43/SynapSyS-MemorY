@@ -108,7 +108,9 @@ class FakeChat:
         self.made.append(self)
 
     @classmethod
-    def open(cls, settings, project, *, expected_workspace, expected_space):
+    def open(cls, settings, project, *, expected_workspace, expected_space, conversation):
+        if conversation not in (('/profile', 'one'), ('/profile', 'two')):
+            raise AssertionError('Identidad del chat inesperada')
         if (settings, project, expected_workspace, expected_space) != (
                 '/checked/settings', 'Alpha', '/owner/alpha', 'demo'):
             raise ValueError
@@ -136,7 +138,7 @@ class Route(unittest.IsolatedAsyncioTestCase):
         self.meta = {}
         self.authority = SimpleNamespace(sessions={'one': SimpleNamespace(subscribers={'reader'}),
                                                   'two': SimpleNamespace(subscribers={'reader'})},
-            persistence=SimpleNamespace(state_meta=SimpleNamespace(get=self.meta.get, set=self.meta.__setitem__)),
+            persistence=SimpleNamespace(scope=SimpleNamespace(hermes_home_key='/profile'), state_meta=SimpleNamespace(get=self.meta.get, set=self.meta.__setitem__)),
             pending_stops={}, pending_results={})
         self.ref = SimpleNamespace(session_id='one')
         self.history = []

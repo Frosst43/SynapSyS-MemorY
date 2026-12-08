@@ -44,7 +44,7 @@ index 5b9aca05e6aba713aa706b83810859080148bbe6..b50436a239c6d1c9fdb744dc9599332a
      return staged
  
 diff --git a/gateway/synapsys_projects.py b/gateway/synapsys_projects.py
-index 43357cf05f5c56e1b001706a295c2224f9de7af8..dd9f0768d1471772a9117dd2c68df0111df0f554 100644
+index 43357cf05f5c56e1b001706a295c2224f9de7af8..00173ff6f8f6f496357b9122a487b2976437f4b6 100644
 --- a/gateway/synapsys_projects.py
 +++ b/gateway/synapsys_projects.py
 @@ -163,7 +163,7 @@ def bind(policy, params, authority=None):
@@ -65,3 +65,58 @@ index 43357cf05f5c56e1b001706a295c2224f9de7af8..dd9f0768d1471772a9117dd2c68df011
  
  
  def guard_rpc(authority, ref, method):
+@@ -244,11 +244,11 @@ class ChatSlot:
+         if chat is not None:
+             chat.close()
+ 
+-    def _open(self, runtime, settings, project, policy, expire):
++    def _open(self, runtime, settings, project, policy, expire, conversation):
+         if self.closed.is_set():
+             return None
+         chat = runtime.HermesChat.open(settings, project, expected_workspace=policy.cwd,
+-                                       expected_space=policy.synapsys_space)
++                                       expected_space=policy.synapsys_space, conversation=conversation)
+         with self.lock:
+             if self.closed.is_set():
+                 chat.close()
+@@ -273,7 +273,9 @@ class ChatSlot:
+             raise denied('La asignación del proyecto ha cambiado. Crea un chat desde su carpeta.')
+         route = route_matches(policy, authority)
+         from gateway.session_persistence import authority_persistence
+-        meta = authority_persistence(authority).state_meta
++        store = authority_persistence(authority)
++        conversation = (store.scope.hermes_home_key, ref.session_id)
++        meta = store.state_meta
+         revocation = 'synapsys:grant-revoked:' + ref.session_id
+         if meta.get(revocation) is not None:
+             raise AuthorityRefusal('permission_denied', field='grant', detail='Permiso retirado. Crea un chat nuevo.')
+@@ -284,7 +286,7 @@ class ChatSlot:
+         if self.closed.is_set():
+             return None
+         if chat is None:
+-            chat = self._open(runtime, settings, project, policy, expire)
++            chat = self._open(runtime, settings, project, policy, expire, conversation)
+         if chat is None:
+             return None
+         self._check_route(chat, route)
+@@ -298,7 +300,7 @@ class ChatSlot:
+             # Raised only by the authenticated pre-launch handshake. A started model
+             # call, a network failure or a rejection of the grant never enters here.
+             chat.close()
+-            chat = self._open(runtime, settings, project, policy, expire)
++            chat = self._open(runtime, settings, project, policy, expire, conversation)
+             if chat is None:
+                 return None
+             self._check_route(chat, route)
+@@ -409,7 +411,10 @@ async def execute(authority, ref, row, policy):
+         elif isinstance(exc, PermissionError):
+             rejected = 'Memory no pudo verificar la identidad o los permisos del chat de proyecto.'
+         elif isinstance(exc, TimeoutError):
+-            rejected = 'El turno del proyecto superó su plazo de ejecución.'
++            if isinstance(exc, _runtime()[0].TurnIdleTimeout):
++                rejected = str(exc)
++            else:
++                rejected = 'El turno del proyecto superó su plazo de ejecución.'
+         elif isinstance(exc, (ValueError, RuntimeError)) and str(exc):
+             # Report diagnostics originating in our installed supervisor. Do not copy model
+             # replies, request bodies, or arbitrary transport exception strings into the UI.
