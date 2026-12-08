@@ -39,6 +39,16 @@ def main():
         Path('/workspace/alive').touch(); time.sleep(120)
     if query == 'fail':
         return 2
+    if query in ('handoff', 'failed-with-text', 'unconfirmed-summary'):
+        from hermes_cli.stream_json import StreamJsonEmitter
+        messages = [{'role':'user','content':query}, {'role':'assistant','tool_calls':[{'id':'one'}]},
+                    {'role':'tool','tool_call_id':'one','content':'/workspace'},
+                    {'role':'user','content':'synthetic summary request'}, {'role':'assistant','content':'progress'}]
+        data['messages'] += messages
+        state.write_text(json.dumps(data))
+        text = 'different' if query == 'unconfirmed-summary' else 'progress'
+        return StreamJsonEmitter().emit_result({'final_response':text, 'failed':query=='failed-with-text'},
+                                                session_id=data['id'], exit_code=1)
     if query.startswith('absent:'):
         assert all(not Path(n).exists() for n in query[7:].split(';'))
     history = json.loads(Path(config['prefill_messages_file']).read_text()) if 'prefill_messages_file' in config else []
@@ -47,6 +57,16 @@ def main():
     data['messages'] += [{'role':'user','content':query},{'role':'assistant','content':reply}]
     state.write_text(json.dumps(data))
     print(json.dumps({'type':'result','session_id':data['id'],'exit_code':0,'text':reply,'tokens':{'input':3,'output':2}}), flush=True)
+'''
+EMITTER = '''
+import json
+class StreamJsonEmitter:
+    def _emit(self, data):
+        print(json.dumps(data), flush=True)
+    def emit_result(self, result, session_id='', exit_code=0):
+        self._emit(dict(type='result',session_id=session_id,exit_code=exit_code,
+                        text=result['final_response'],tokens={}))
+        return exit_code
 '''
 READER = '''
 import json
@@ -76,6 +96,9 @@ class HermesChatTests(unittest.TestCase):
             (root/name).mkdir(mode=0o700)
         source = root/'source'
         for name, content in {'agent/__init__.py':'', 'hermes_cli/main.py':CLI, 'pyproject.toml':'',
+                              'hermes_cli/stream_json.py':EMITTER,
+                              'agent/turn_failure_copy.py':"def is_max_iteration_handoff(result): return not result['failed']",
+                              'agent/context_compressor.py':"MAX_ITERATIONS_SUMMARY_REQUEST = 'synthetic summary request'",
                               'cli.py':'', 'persistence_assembly.py':READER,
                               'persistence/conversation/messages.py':'class ConversationRequest: pass\n'}.items():
             target = source/name
@@ -155,6 +178,19 @@ class HermesChatTests(unittest.TestCase):
         self.cfg.policy.write_text(json.dumps(original))
         with self.assertRaises(SandboxError): chat.turn('hello')
         self.assertEqual(self.sessions(),[])
+
+    def test_iteration_handoff_requires_native_verdict_and_matching_transcript(self):
+        with HermesChat.open(self.cfg, 'alpha') as chat:
+            result = chat.turn_result('handoff')
+            messages = result['messages']
+            self.assertEqual([m['role'] for m in messages], ['user', 'assistant', 'tool', 'assistant'])
+            self.assertEqual(messages[0]['content'], 'handoff')
+            self.assertTrue(result['text'].startswith('Resumen parcial'))
+            self.assertEqual(messages[-1]['content'], result['text'])
+        for prompt in ('failed-with-text', 'unconfirmed-summary'):
+            with self.subTest(prompt=prompt), HermesChat.open(self.cfg, 'alpha') as chat:
+                with self.assertRaises(RuntimeError):
+                    chat.turn_result(prompt)
 
     def test_close_cancels_running_turn(self):
         chat = HermesChat.open(self.cfg, 'alpha')

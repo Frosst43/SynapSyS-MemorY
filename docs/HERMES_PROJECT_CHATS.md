@@ -4,6 +4,8 @@ Abre **Nuevo chat** sin seleccionar carpeta para conversar con el agente normal 
 
 Al elegir la carpeta de un proyecto autorizado, el gateway fija su espacio, identificador y ruta. En el primer turno abre una concesión privada y arranca el agente en Bubblewrap. Dos chats del mismo proyecto comparten los archivos y recuerdos autorizados de ese proyecto. Cada conversación tiene su propio historial, socket y concesión.
 
+Cada mensaje de un chat de proyecto permite hasta 16 iteraciones del agente. Si Hermes llega al límite y entrega un resumen verificable, el chat muestra **Resumen parcial** y conserva las herramientas utilizadas y sus resultados en el historial. Para seguir un trabajo largo, envía «continúa» en la misma conversación.
+
 | Herramientas | Chat general | Chat de proyecto |
 | --- | --- | --- |
 | Terminal y archivos | Las herramientas habilitadas por Hermes operan con los permisos de su entorno. | La terminal y las herramientas de archivos operan en el sandbox. La carpeta se monta en `/workspace` con los permisos y exclusiones del registro. Las carpetas de los demás proyectos quedan fuera del montaje. |
