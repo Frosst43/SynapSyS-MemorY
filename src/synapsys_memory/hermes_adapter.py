@@ -176,6 +176,12 @@ def main(argv=None):
     for name in ("install", "verify"):
         sub = cmds.add_parser(name)
         sub.add_argument("--hermes", required=True, type=Path, help="Checkout que ejecuta el gateway")
+        if name == "install":
+            sub.add_argument("--guide-profile", type=Path, metavar="CARPETA",
+                             help="Activar la guía de proyectos en este perfil de Hermes")
+    guide = cmds.add_parser("guide", help="Activar o retirar la guía en un perfil de Hermes")
+    guide.add_argument("--profile", required=True, type=Path, help="Carpeta del perfil que contiene SOUL.md")
+    guide.add_argument("--remove", action="store_true", help="Retirar el bloque de la guía")
     server = cmds.add_parser("serve", help="Ejecutar el gateway verificado en primer plano")
     server.add_argument("--hermes", required=True, type=Path, help="Checkout privado ya preparado")
     server.add_argument("--settings", required=True, type=Path)
@@ -188,6 +194,11 @@ def main(argv=None):
     sub.add_argument("--exclude", action="append", default=[], help="Subdirectorio que ocultar al agente")
     args = parser.parse_args(argv)
     try:
+        if args.action == "guide":
+            from .hermes_guide import set_profile_guide
+            set_profile_guide(args.profile, enable=not args.remove)
+            print("Guía retirada del perfil." if args.remove else "Guía activa para nuevos chats generales del perfil.")
+            return 0
         if args.action == "serve":
             serve(args.hermes, args.settings)
         if args.action == "register":
@@ -196,10 +207,16 @@ def main(argv=None):
             print("Proyecto registrado en el selector de Hermes.")
             return 0
         inspect_installation(args.hermes, install=args.action == "install")
+        if args.action == "install" and args.guide_profile:
+            from .hermes_guide import set_profile_guide
+            set_profile_guide(args.guide_profile, enable=True)
+            print("Guía activa para nuevos chats generales del perfil.")
     except (ValueError, OSError, RuntimeError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     print("Adaptador de Hermes verificado.")
+    if args.action == "install" and not args.guide_profile:
+        print("Puedes activar la guía opcional desde el panel de Memory en «Guía de Hermes».")
     return 0
 
 

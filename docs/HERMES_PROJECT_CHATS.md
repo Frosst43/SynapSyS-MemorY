@@ -28,6 +28,8 @@ synapsys-memory-hermes install --hermes /srv/ejemplo/hermes-gateway
 synapsys-memory-hermes verify --hermes /srv/ejemplo/hermes-gateway
 ```
 
+Si vienes de la rc4, el gateway ya usa el parche de esta versión. Actualiza el panel o el entorno virtual desde el que vayas a activar la guía del perfil.
+
 Si ya usabas el adaptador de la rc2 o de la rc3, espera a que terminen los turnos, detén el gateway y actualiza Memory en el entorno virtual que usa su lanzador. Ejecuta los mismos comandos `install` y `verify` sobre el checkout original y vuelve a iniciar el gateway. El instalador comprueba los archivos de la integración antes de actualizarlos. Si detecta modificaciones locales en ellos, se detiene. Los historiales, el registro de proyectos y los perfiles se conservan.
 
 Guarda el siguiente JSON en un archivo privado del propietario, con modo `0600`. Crea previamente el directorio del registro y el directorio de sesiones, ambos fuera de los workspaces. `runtime_dir` debe tener modo `0700` y una ruta lo bastante corta para sockets Unix. `hermes_install` identifica el directorio concreto que contiene `facts.json` en la instalación generacional. `hermes_source` identifica el checkout que contiene el commit mostrado. El supervisor extrae el código del commit en un directorio privado.
@@ -54,6 +56,24 @@ Guarda el siguiente JSON en un archivo privado del propietario, con modo `0600`.
 ```
 
 `database`, `admin_socket` y `admin_key_file` deben corresponder al mismo broker. El supervisor autentica el proceso antes de emitir la concesión. `model_port` apunta al servidor que escucha en `127.0.0.1` del anfitrión y `model` debe coincidir con su identificador de modelo cargado. Dentro del sandbox, el puente únicamente acepta peticiones al endpoint de chat para ese modelo. `@installed` selecciona la venv propietaria del paquete de Memory instalado. Los servidores MCP del perfil Hermes del anfitrión quedan fuera del chat.
+
+## Activar la guía en un perfil de Hermes
+
+Con el gateway conectado, abre **SynapSyS-MemorY · Administración → Guía de Hermes…**, selecciona el perfil y pulsa **Activar guía**. Abre un chat general nuevo en ese perfil. Puedes pedirle, por ejemplo, «abre la carpeta de mi auditoría como proyecto de solo lectura». El agente utiliza las herramientas que tenga habilitadas y los permisos del propietario para registrar la carpeta que indiques. En los siguientes chats puede reutilizar la asignación.
+
+También puedes activar la guía al instalar el adaptador. Indica el directorio del perfil que contiene su archivo `SOUL.md`. Este ejemplo usa el perfil predeterminado.
+
+```bash
+synapsys-memory-hermes install --hermes /srv/ejemplo/hermes-gateway --guide-profile "$HOME/.hermes"
+```
+
+Para un gateway ya preparado, puedes utilizar el comando independiente.
+
+```bash
+synapsys-memory-hermes guide --profile "$HOME/.hermes"
+```
+
+La activación añade un bloque de instrucciones a `SOUL.md` del perfil elegido. Registrar un proyecto, conceder escritura o aprobar una consulta son operaciones separadas. Para retirar el bloque usa **Retirar guía** en el panel o `synapsys-memory-hermes guide --profile "$HOME/.hermes" --remove`. [Leer la guía que recibirá Hermes](../src/synapsys_memory/integrations/HERMES_PROJECT_GUIDE.md)
 
 ## Registrar carpetas y elegir permisos
 
