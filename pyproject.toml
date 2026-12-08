@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapsys-memory"
-version = "1.0.0rc4"
+version = "1.0.0rc5"
 description = "Memoria local, independiente y modular para asistentes de IA"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -32,7 +32,7 @@ synapsys-memory-hermes = "synapsys_memory.hermes_adapter:main"
 synapsys-memory-panel = "synapsys_memory.admin_panel:main"
 
 [tool.setuptools.package-data]
-synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "assets/*.png"]
+synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integrations/HERMES_PROJECT_GUIDE.md", "assets/*.png"]
 
 [tool.setuptools.data-files]
 "share/applications" = ["examples/desktop/org.synapsys.MemoryPanel.desktop"]

@@ -227,6 +227,7 @@ class AdminPanel(QMainWindow):
         top.addWidget(self.mode_label)
         self.start_button = _button('Iniciar Memory', 'startMemory', self._start_service)
         top.addWidget(self.start_button)
+        top.addWidget(_button('Guía de Hermes…', 'hermesGuide', self._hermes_guide))
         top.addWidget(_button('Actualizar', 'refreshPanel', self._refresh))
         outer.addLayout(top)
         self.tabs = _named(QTabWidget(), 'panelTabs')
@@ -552,6 +553,10 @@ class AdminPanel(QMainWindow):
             if op == 'approve':
                 args['review_digest'] = row['review_digest']
             self._send(op, **args)
+
+    def _hermes_guide(self):
+        from .hermes_guide_dialog import HermesGuideDialog
+        HermesGuideDialog(self).exec()
 
     def _start_service(self):
         if self._starter is not None or not self.allow_start or self.mode != 'offline':

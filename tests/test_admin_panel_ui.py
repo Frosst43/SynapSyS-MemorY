@@ -2,6 +2,8 @@
 import importlib.util
 import json
 import os
+from pathlib import Path
+import tempfile
 import time
 import unittest
 from unittest.mock import patch
@@ -119,6 +121,30 @@ class AdminPanelTests(unittest.TestCase):
         self.wait(lambda: self.panel.request_list.count() == 1)
         self.panel.request_list.setCurrentRow(0)
         self.wait(lambda: self.panel._review is not None)
+
+    def test_guide_button_activates_and_removes_only_in_selected_profile(self):
+        from PySide6.QtWidgets import QPushButton
+        from synapsys_memory.hermes_guide_dialog import HermesGuideDialog
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            other = root / 'profiles' / 'auditoria'
+            other.mkdir(parents=True)
+            for profile in (root, other):
+                (profile / 'SOUL.md').write_bytes(b'Mi perfil')
+            changes = []
+            def interact(dialog):
+                dialog.profiles.setCurrentIndex(dialog.profiles.findData(str(other)))
+                dialog.enable.click()
+                changes.append((other / 'SOUL.md').read_bytes())
+                dialog.disable.click()
+                changes.append((other / 'SOUL.md').read_bytes())
+            with patch.dict(os.environ, HERMES_HOME=str(root)), patch.object(HermesGuideDialog, 'exec', interact):
+                self.panel.findChild(QPushButton, 'hermesGuide').click()
+            self.assertEqual(len(changes), 2)
+            self.assertIn(b'synapsys-memory-hermes register', changes[0])
+            self.assertEqual(changes[1], b'Mi perfil')
+            self.assertEqual((root / 'SOUL.md').read_bytes(), b'Mi perfil')
+            self.assertFalse(self.client.actions)
 
     def test_project_paging_search_and_detail(self):
         self.select_record()
