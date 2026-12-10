@@ -14,6 +14,11 @@ La guía de instalación explica cómo preparar la clave y la unidad, iniciar el
   --admin-socket "$XDG_RUNTIME_DIR/synapsys-memory-broker/admin.sock" sessions
 ```
 
+Desde rc8, el mismo canal permite consultar el rastro de denegaciones del
+broker (`denials [--limit N]`): quién fue rechazado, con qué motivo y
+cuántas veces, sin tokens ni cuerpos. Úsalo para revisar intentos de
+acceso denegados antes de reportarlos.
+
 Para detenerlo, usa `systemctl --user stop synapsys-memory-broker.service`. La unidad retira los sockets de ejecución y conserva la base. Mantén los archivos SQLite, la clave administrativa y las copias fuera de las carpetas de los agentes. Para inspeccionar permisos en Linux, usa `namei -l` sobre la ruta. La disposición de usuario utiliza un directorio de datos propio con permisos `0700` y una base regular con un solo enlace y permisos `0600`.
 
 ## Comprobar la persistencia con datos de prueba

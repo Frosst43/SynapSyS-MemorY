@@ -100,8 +100,12 @@ synapsys-memory-hermes register --settings /home/ejemplo/.config/synapsys-memory
 | Escritura de archivos | `register --writable` | El chat puede modificar archivos dentro de su workspace. |
 | Lectura de recuerdos | `"rights": "read"` | El broker permite leer recuerdos del proyecto y solicitar consultas puntuales. |
 | Escritura de recuerdos | `"rights": "read,write"` | Añade guardar y actualizar recuerdos del proyecto. El borrado se gestiona desde el panel del propietario. |
+| Creación sin edición (rc8) | `"rights": "read,create"` | Guarda recuerdos nuevos y bloquea actualizarlos. |
+| Edición sin creación (rc8) | `"rights": "read,update"` | Corrige recuerdos existentes y bloquea guardar nuevos. |
 
-`rights` se aplica a los chats que abre ese supervisor. Verifica los dos permisos por separado. Un proyecto puede tener recuerdos editables y archivos de solo lectura, o archivos editables y recuerdos de solo lectura. El MCP descubre las herramientas que ofrece el paquete instalado según los derechos del broker. Hermes puede presentarlas mediante su búsqueda de herramientas.
+`rights` se aplica a los chats que abre ese supervisor. Verifica los dos permisos por separado. Un proyecto puede tener recuerdos editables y archivos de solo lectura, o archivos editables y recuerdos de solo lectura. `write` conserva su significado de rc7: implica crear y actualizar, así que las configuraciones existentes no cambian de poder al actualizar. El borrado sigue siendo exclusivo del propietario. El MCP descubre las herramientas que ofrece el paquete instalado según los derechos del broker. Hermes puede presentarlas mediante su búsqueda de herramientas.
+
+Las denegaciones del broker (credencial inválida, sesión revocada, UID incorrecto, acción sin permiso o contexto elegido por el agente) dejan en rc8 un rastro acotado sin secretos, consultable con `synapsys-memory-broker denials` desde la cuenta propietaria.
 
 ## Arranque y actualizaciones
 

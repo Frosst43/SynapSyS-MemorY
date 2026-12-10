@@ -23,6 +23,7 @@ from .hermes_guest import NATIVE_SESSION
 from .hermes_data import ChatDataSocket, peer_identity
 from .managed_session import ManagedSandbox
 from .opencode_runtime import private_write
+from .policy import ConnectorPolicy
 from .runtime_bridge import (LOOPBACK, RUNTIME_PORT, SANDBOX_SOCKET, RuntimeBridge,
                              validate_model, validate_port)
 from .sandbox import (MemoryBinding, SandboxError, _check_memory_session, _config_file,
@@ -43,6 +44,18 @@ _DEV_BOOT = "import runpy,sys;sys.path.insert(0,'/opt/memory-dev');runpy.run_mod
 
 _TURN_IDLE_SECONDS = 480
 _ARTIFACTS = '/artifacts'
+
+
+def _chat_rights_ok(rights) -> bool:
+    # rc8: cualquier combinación válida de derechos del conector, incluida
+    # la granularidad create/update. El borrado sigue siendo exclusivo del
+    # propietario (panel/CLI), nunca de un chat de Hermes.
+    if not isinstance(rights, str):
+        return False
+    try:
+        return 'delete' not in ConnectorPolicy.from_values('hermes-chat', rights).rights
+    except ValueError:
+        return False
 
 
 class TurnIdleTimeout(TimeoutError):
@@ -127,7 +140,7 @@ class HermesChatSettings:
         validate_port(self.model_port)
         if (type(self.context_length) is not int or not 1 <= self.context_length <= 2**24
                 or type(self.new_projects_writable) is not bool
-                or self.rights not in ('read', 'read,write')
+                or not _chat_rights_ok(self.rights)
                 or type(self.ttl_seconds) is not int or not 30 <= self.ttl_seconds <= 86400
                 or not re.fullmatch(r'[0-9a-f]{40}(?:[0-9a-f]{24})?', self.hermes_commit)):
             raise ValueError('Parámetros de Hermes, revisión o permiso no válidos')

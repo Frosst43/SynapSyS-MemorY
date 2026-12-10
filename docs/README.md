@@ -4,11 +4,14 @@ Para instalar la aplicación o abrir el panel de administración, empieza por la
 
 ## Uso y administración
 
+- [Memoria de proyecto en DeepSeek Harness](HARNESS.md) explica la vinculación a la carpeta de cada chat y la instalación en un perfil de desarrollo.
+
 - [Chats generales y de proyecto en Hermes](HERMES_PROJECT_CHATS.md) explica cómo registrar carpetas, asignar permisos y abrir un chat.
 - [Consultas entre proyectos](CROSS_PROJECT_ONE_SHOT_QUERY.md) describe cómo solicitar, revisar y recoger una consulta autorizada una sola vez.
 - [Instalar y arrancar el broker](INSTALAR_BROKER.md) explica cómo preparar el servicio de usuario en Linux.
 - [Operar el broker](PERSISTENCE_PILOT.md) explica cómo consultar sesiones, comprobar la persistencia y validar la conexión de un cliente.
 - [Ejemplos de conectores](../examples/README.md) reúne los fragmentos de configuración de Codex, OpenCode y OpenClaw.
+- [Verificación de aislamiento por cliente](VERIFICACION_AISLAMIENTO.md) resume qué está probado para recuerdos y archivos en cada cliente y qué queda pendiente de verificación directa.
 
 ## Referencia técnica
 

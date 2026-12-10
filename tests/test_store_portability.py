@@ -134,6 +134,7 @@ class StorePortabilityTests(unittest.TestCase):
         build.chmod(0o775)
         private = build / "db"
         private.mkdir(mode=0o750)
+        private.chmod(0o750)  # La umask del entorno no debe romper la premisa del fixture.
         with MemoryStore(private / "fixture.db") as store:
             store.remember("trusted location")
             backup = private / "backups" / "copy.db"

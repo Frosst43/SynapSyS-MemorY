@@ -11,6 +11,7 @@ import threading
 
 from .admin_panel_client import _connect
 from .broker import ALLOWED_ARGS, _encoded_request, _exchange, _Handler, _Server
+from .denial_audit import DenialTrail
 
 
 def peer_identity(connection):
@@ -29,6 +30,7 @@ class ChatDataSocket:
         self._grant = grant
         self._guest_key = guest_key
         self._lock = threading.Lock()
+        self._denials = DenialTrail()
         self._server = _Server(str(path), _Handler, self, admin=False)
         self._identity = path.lstat()
         self._thread = threading.Thread(target=self._server.serve_forever, kwargs={'poll_interval': 0.05},
@@ -41,18 +43,26 @@ class ChatDataSocket:
             raise
 
     def _client(self, msg, *, peer_uid):
+        action = msg.get('action') if isinstance(msg, dict) else None
         if (peer_uid != os.geteuid() or set(msg) != {'token', 'action', 'args'}
-                or not isinstance(msg['action'], str) or msg['action'] not in ALLOWED_ARGS
-                or not isinstance(msg['args'], dict) or set(msg['args']) - ALLOWED_ARGS[msg['action']]
+                or not isinstance(action, str) or action not in ALLOWED_ARGS
+                or not isinstance(msg['args'], dict) or set(msg['args']) - ALLOWED_ARGS[action]
                 or not isinstance(msg['token'], str) or not msg['token'].isascii()
                 or not hmac.compare_digest(self._guest_key, msg['token'])):
+            # rc8 (H-2): el rechazo deja rastro sin secretos; la clave de
+            # invitado, el token del broker y los cuerpos nunca se registran.
+            self._denials.record('chat_access_denied',
+                       action=action if isinstance(action, str) and action in ALLOWED_ARGS else None,
+                       peer_uid=peer_uid)
             raise PermissionError('Acceso denegado')
         with self._lock:
             if self._grant is None:
+                self._denials.record('chat_closed', peer_uid=peer_uid)
                 raise PermissionError('Chat cerrado')
             with _connect(self._upstream, admin=False) as upstream:
                 upstream.settimeout(3.0)
                 if peer_identity(upstream) != self._peer:
+                    self._denials.record('broker_identity_changed', peer_uid=peer_uid)
                     raise PermissionError('El proceso del broker ha cambiado')
                 return _exchange(upstream, _encoded_request({'token': self._grant, 'action': msg['action'],
                                                             'args': msg['args']}))

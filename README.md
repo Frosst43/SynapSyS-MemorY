@@ -10,6 +10,8 @@ SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recu
 | Instalar Memory desde el escritorio | Ubuntu/Kubuntu 26.04 o Debian 13 | [Instalador gráfico](#instalador-gráfico) |
 | Dar a un asistente acceso a un proyecto | Linux | [Servicio local y conexiones de agentes](#servicio-local-y-conexiones-de-agentes) |
 
+La rama de desarrollo incluye una [integración de memoria por proyecto para DeepSeek Harness](docs/HARNESS.md).
+
 ## Instalador gráfico
 
 En Ubuntu/Kubuntu 26.04 y Debian 13, descarga el instalador y ábrelo con doble clic.

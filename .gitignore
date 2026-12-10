@@ -24,3 +24,6 @@ build/
 .symem-runtime/
 private/
 backups/
+
+# Local dependencies of the Harness CI fixture.
+tests/harness-ci/node_modules/

@@ -191,6 +191,10 @@ class PanelClient:
     def cancel(self, request_id):
         return self._online("cross_query_cancel", request_id=request_id)
 
+    def denials(self, limit=50):
+        """rc8: rastro acotado de denegaciones del broker, sin secretos."""
+        return self._online("denials", limit=limit)
+
     def close(self):
         self._discard_snapshot()
         self.mode = "error"

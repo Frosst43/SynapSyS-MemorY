@@ -1,6 +1,6 @@
 # Arquitectura y contratos de SynapSyS-MemorY (v1)
 
-Contratos de la candidata `1.0.0rc7`. Para instalarla, consulta el
+Contratos de la candidata `1.0.0rc8`. Para instalarla, consulta el
 [README del repositorio](../README.md).
 
 ## Contrato de producto: MEMORIA SIN IA
@@ -47,6 +47,14 @@ administracion.
   se validan contra un esquema por operacion y el agente no puede elegir
   espacio, proyecto, derechos ni origen.
 - `expected_revision` es entero positivo obligatorio en update/delete.
+- rc8: las denegaciones (credencial inválida, sesión revocada, UID
+  incorrecto, acción sin permiso, contexto elegido por el cliente, clave
+  administrativa inválida) dejan un rastro acotado sin secretos,
+  consultable por la acción de administración `denials` y registrado en
+  stderr con solo identificadores validados por el propietario.
+- rc8: derechos finos `create` y `update` separados; `write` conserva su
+  significado de rc7 (implica crear y actualizar) y `delete` exige
+  `write`, de modo que las concesiones anteriores no cambian de poder.
 
 ### adaptadores
 
@@ -54,8 +62,11 @@ administracion.
   `SYMEM_BROKER_SOCKET` y token de sesion (`SYMEM_SESSION_TOKEN` o su
   archivo privado). Sin broker configurado se niega a arrancar salvo
   `SYMEM_ALLOW_LEGACY_DIRECT=1`, opt-in explicito solo para agentes
-  locales de confianza. Las herramientas se exponen segun los derechos
-  de la concesion; los recuerdos se devuelven como datos no confiables.
+  locales de confianza; rc8 emite además un aviso ruidoso por stderr
+  cuando ese modo está activo. Las herramientas se exponen segun los
+  derechos de la concesion (rc8 separa `memory_remember` bajo `create` y
+  `memory_update` bajo `update`); los recuerdos se devuelven como datos
+  no confiables.
 - **CLI** (`cli.py`): acceso directo local para terminal de confianza y
   administracion (incluye `backup` y `check`). Conserva la ruta heredada
   `~/.local/share/synapsys-memory/memory.sqlite3`.

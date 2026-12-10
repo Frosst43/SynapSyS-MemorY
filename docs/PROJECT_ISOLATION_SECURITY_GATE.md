@@ -182,6 +182,10 @@ NO fusionar ni declarar el aislamiento seguro hasta:
 
 ## Estado de v0.2.0.dev1
 
+**Nota rc8: esta sección es histórica.** Describe la rama experimental
+anterior al broker y se conserva por trazabilidad; no refleja el estado
+actual de la candidata.
+
 **NO CUMPLE TODAVIA ESTE GATE COMPLETO.** La rama experimental limita
 herramientas MCP por `SYMEM_RIGHTS` y fija espacio/proyecto por proceso,
 pero variables de entorno manipulables y acceso directo a SQLite no
@@ -190,3 +194,32 @@ escrituras en repositorios externos realizadas por las herramientas
 de un agente. Hace falta el broker y un sandbox real por aplicacion.
 
 Esta es una exigencia de diseño, no un resultado de prueba.
+
+## Anexo rc8 (2026-12-08): estado de la candidata 1.0.0rc8
+
+La candidata cierra, dentro del alcance de este repositorio:
+
+- **Auditoría de denegaciones sin secretos** (sección «1. Memoria»): el
+  broker registra las denegaciones en un rastro acotado (anillo de 256
+  entradas con límite de tasa por ventana), consultable por la acción de
+  administración `denials`, la CLI `synapsys-memory-broker denials` y
+  `PanelClient.denials()`. Tokens, claves administrativas, cuerpos,
+  consultas y digestos no entran ni al rastro ni al registro por stderr.
+- **CREATE y UPDATE separados** (sección «1. Memoria»): los derechos
+  `create` y `update` se conceden de forma independiente. `write`
+  conserva su significado de rc7 (implica crear y actualizar), de modo
+  que las concesiones existentes no cambian de poder; `delete` sigue
+  exigiendo `write`.
+- **Aviso ruidoso del modo heredado**: `SYMEM_ALLOW_LEGACY_DIRECT=1`
+  emite un aviso visible por stderr en cada arranque; la retirada del
+  modo SQLite directo queda planificada para la versión estable.
+
+**Sigue sin cumplirse** (criterios de salida pendientes):
+
+- Criterio 7: las restricciones de archivos probadas por separado en los
+  entornos reales de OpenCode, Codex u OpenClaw. El detalle de qué está
+  verificado por cliente está en
+  [VERIFICACION_AISLAMIENTO.md](VERIFICACION_AISLAMIENTO.md).
+- Validación de extremo a extremo en instalación real con la candidata.
+- Verificación con dos identidades del sistema
+  (`scripts/verify_os_two_uids.py`).

@@ -1,10 +1,13 @@
 [build-system]
-requires = ["setuptools>=68"]
+# Floor 84.1: cierra los avisos OSV abiertos de setuptools en versiones
+# anteriores (GHSA-xmj3-9gf7-h52w y restantes hasta 84.1.0). Solo afecta al
+# entorno de build, no al runtime.
+requires = ["setuptools>=84.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapsys-memory"
-version = "1.0.0rc7"
+version = "1.0.0rc8"
 description = "Memoria local, independiente y modular para asistentes de IA"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,12 +21,17 @@ Documentation = "https://github.com/Frosst43/SynapSyS-MemorY#readme"
 Releases = "https://github.com/Frosst43/SynapSyS-MemorY/releases"
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.28,<2"]
+# Floor 1.30: corrige los 7 avisos OSV de mcp 1.28.x (los restantes se
+# corrigieron en 1.30.0). El paquete sigue siendo solo para el extra MCP.
+mcp = ["mcp>=1.30,<2"]
 panel = ["PySide6-Essentials>=6.8,<7"]
 
 [project.scripts]
 synapsys-memory = "synapsys_memory.cli:main"
 synapsys-memory-mcp = "synapsys_memory.mcp_server:main"
+synapsys-memory-harness = "synapsys_memory.harness:main"
+synapsys-memory-harness-gateway = "synapsys_memory.harness_gateway:gateway_main"
+synapsys-memory-harness-client = "synapsys_memory.harness_gateway:client_main"
 synapsys-memory-broker = "synapsys_memory.broker_cli:main"
 synapsys-memory-sandbox = "synapsys_memory.sandbox:main"
 synapsys-memory-hermes = "synapsys_memory.hermes_adapter:main"
@@ -32,12 +40,15 @@ synapsys-memory-hermes = "synapsys_memory.hermes_adapter:main"
 synapsys-memory-panel = "synapsys_memory.admin_panel:main"
 
 [tool.setuptools.package-data]
-synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integrations/HERMES_PROJECT_GUIDE.md", "assets/*.png"]
+synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integrations/HERMES_PROJECT_GUIDE.md", "assets/*.png", "integrations/harness/*.mjs"]
 
 [tool.setuptools.data-files]
 "share/applications" = ["examples/desktop/org.synapsys.MemoryPanel.desktop"]
 "share/icons/hicolor/512x512/apps" = ["src/synapsys_memory/assets/org.synapsys.MemoryPanel.png"]
-"share/synapsys-memory" = ["examples/systemd/synapsys-memory-broker.service"]
+"share/synapsys-memory" = [
+    "examples/systemd/synapsys-memory-broker.service",
+    "scripts/configure_harness.mjs",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

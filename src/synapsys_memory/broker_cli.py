@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("cross-query-list", help="Peticiones pendientes y aprobadas sin consumir")
     for cmd in ("cross-query-approve", "cross-query-deny", "cross-query-cancel"):
         sub.add_parser(cmd).add_argument("request_id")
-    for cmd in ("grant", "switch", "revoke", "sessions"):
+    for cmd in ("grant", "switch", "revoke", "sessions", "denials"):
         subp = sub.add_parser(cmd)
         if cmd in ("grant", "switch", "revoke"):
             subp.add_argument("--session", required=True)
@@ -100,9 +100,14 @@ def main(argv: list[str] | None = None) -> int:
             subp.add_argument("--client", required=True)
             subp.add_argument("--space", required=True)
             subp.add_argument("--project", required=True)
-            subp.add_argument("--rights", default="read")
+            subp.add_argument("--rights", default="read",
+                              help="read,write,create,update,delete; write implica create+update; "
+                                   "delete exige write")
             subp.add_argument("--ttl-seconds", type=int, default=1800)
             subp.add_argument("--peer-uid", type=int, default=None, help="UID Linux del ejecutor autorizado")
+        if cmd == "denials":
+            subp.add_argument("--limit", type=int, default=50,
+                              help="Máximo de eventos del rastro de denegaciones a mostrar")
     args = parser.parse_args(argv)
     if (args.command == "serve" and args.cross_query_mode == "owner-approved"
             and args.cross_query_policy is not None):
@@ -135,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command.startswith("cross-query-"):
             return _cross_command(args, key)
         opts = {}
-        for key_name in ("session", "client", "space", "project", "rights", "ttl_seconds", "peer_uid"):
+        for key_name in ("session", "client", "space", "project", "rights", "ttl_seconds", "peer_uid", "limit"):
             if hasattr(args, key_name):
                 opts[key_name] = getattr(args, key_name)
         result = admin_request(args.admin_socket, key, args.command, **opts)

@@ -1,0 +1,50 @@
+# Memoria por proyecto en DeepSeek Harness
+
+El conector de desarrollo se ha probado con DeepSeek Harness 0.2.2-rc.5 y un modelo Qwen4 local en Strata. Al abrir una conversación, el plugin usa la carpeta **original** del chat. Si el propietario la ha inscrito, el broker emite una concesión temporal para ese proyecto. Cada conexión tiene su propia concesión. Cambiar el directorio de trabajo dentro del chat conserva la vinculación inicial.
+
+Al retomar trabajo, Qwen puede buscar decisiones anteriores con `memory_recall` y leer un resultado con `memory_get`. Una sesión con permiso de creación puede guardar una decisión con `memory_remember`. Un chat abierto en modo de solo lectura recibe herramientas de consulta. Si durante una conversación se reduce el permiso de Harness, una comprobación adicional bloquea las escrituras. La restricción del broker sigue vigente aunque cambie el prompt. La consulta entre proyectos usa la solicitud de un solo uso y la aprobación del propietario en el panel.
+
+## Despliegue en un perfil de desarrollo
+
+Utiliza una instalación separada de Harness y un `DSH_HOME` propio si quieres mantener tu perfil habitual con Engram. Basta con compartir el endpoint local del modelo. El laboratorio necesita su propia instalación de Memory con el extra `mcp`, su base, su directorio privado de claves y sockets, y un broker en ejecución. La guía del broker describe su arranque. [Servicio local de Memory](../examples/systemd/synapsys-memory-broker.service)
+
+En el siguiente ejemplo, el propietario ha definido `VENV`, `REGISTRY`, `DATA_SOCKET`, `ADMIN_SOCKET`, `ADMIN_KEY`, `BRIDGE_SOCKET` y `HOST_KEY_FILE` como rutas absolutas del laboratorio. El puente debe estar en su propio directorio privado. Conserva el archivo del registro y la clave en directorios privados fuera de las carpetas que editan los agentes.
+
+```bash
+"$VENV/bin/synapsys-memory-harness" init --registry "$REGISTRY" \
+  --socket "$DATA_SOCKET" --admin-socket "$ADMIN_SOCKET" --admin-key-file "$ADMIN_KEY"
+"$VENV/bin/synapsys-memory-harness" register --registry "$REGISTRY" \
+  --workspace "$WORKSPACE" --space desarrollo --project mi-proyecto --rights read,write
+(umask 077; "$VENV/bin/python" -c 'from pathlib import Path; import secrets,sys; p=Path(sys.argv[1]); f=p.open("xb"); f.write(secrets.token_bytes(32)); f.close()' "$HOST_KEY_FILE")
+"$VENV/bin/synapsys-memory-harness-gateway" --registry "$REGISTRY" --socket "$BRIDGE_SOCKET" \
+  --host-key-file "$HOST_KEY_FILE"
+```
+
+La última orden es un servicio de propietario que debe permanecer activo mientras se use Harness. Expone comprobación de carpeta y conexión MCP. El servidor MCP recibe una credencial temporal del broker. El lanzador de confianza entrega la clave de firma de 32 bytes una sola vez por una tubería en la entrada estándar del proceso de Harness, con la marca `SYMEM_HARNESS_BOOTSTRAP=stdin`. El plugin la utiliza en memoria para firmar solicitudes limitadas a una operación, carpeta, sesión y modo. El cliente recibe una firma breve de un solo uso. La clave del broker y la clave de firma cumplen funciones distintas. Mantén el perfil, plugins y ejecutables que leen esa tubería fuera del alcance de escritura de las herramientas del modelo. En un entorno con aislamiento de archivos, deja la base, el espacio de administración, la clave y el registro fuera de la vista del proceso de Harness y de su terminal.
+
+Desde una terminal del propietario, con el puente en ejecución, instala el plugin en el perfil elegido. `HARNESS_APP` contiene el `node_modules` de la aplicación. `HARNESS_NODE` es el ejecutable Node de esa misma instalación. `PROFILE` apunta al directorio del perfil que vas a modificar.
+
+```bash
+MODULE=$("$VENV/bin/python" -c 'from importlib.resources import files; print(files("synapsys_memory").joinpath("integrations/harness/index.mjs"))')
+CONFIGURE="$VENV/share/synapsys-memory/configure_harness.mjs"
+"$HARNESS_NODE" "$CONFIGURE" enable --profile "$PROFILE" --harness-app "$HARNESS_APP" \
+  --module "$MODULE" --command "$VENV/bin/synapsys-memory-harness-client" \
+  --registry "$BRIDGE_SOCKET" --general-memory off
+```
+
+Arranca el perfil con un lanzador propietario que haya preparado esa tubería y montado únicamente los recursos previstos. Por ejemplo, en una instalación de desarrollo de confianza con su propio `DSH_HOME`, la orden siguiente inicia el backend web. Al usar contención por sistema operativo, efectúa la redirección en el proceso exterior al recinto y conserva la tubería hasta el proceso Node, dejando el archivo de la clave fuera del montaje.
+
+```bash
+cat -- "$HOST_KEY_FILE" | SYMEM_HARNESS_BOOTSTRAP=stdin "$HARNESS_NODE" "$HARNESS_APP/node_modules/@deepseek-ai/dsh/lib/bin.js" \
+  web --host 127.0.0.1 --port 3081 --no-open
+```
+
+Selecciona la carpeta inscrita al crear el chat. La opción `off` deja las conversaciones generales del perfil piloto sin memoria. En perfiles que ya tengan una entrada stdio de Engram, `--general-memory engram` conserva explícitamente ese conector para chats generales. Una carpeta solapada con un proyecto protegido, un alias o un error de registro no habilita esa alternativa. El instalador conserva una copia privada para restaurar el perfil.
+
+Para retirar una carpeta, ejecuta `synapsys-memory-harness unregister --registry "$REGISTRY" --workspace "$WORKSPACE"` desde el entorno propietario. La operación cancela las concesiones vivas del proyecto emitidas por este registro. Si el broker estaba caído, repite la retirada al recuperarlo. Para quitar la integración del perfil utiliza `"$HARNESS_NODE" "$CONFIGURE" disable --profile "$PROFILE" --harness-app "$HARNESS_APP"`. El contenido almacenado y los demás perfiles se conservan.
+
+## Alcance comprobado
+
+La integración separa los recuerdos que el broker entrega a cada conversación. El plugin confía en la carpeta y el modo de permisos que indica el host de Harness. El puente vuelve a verificar la inscripción y exige una prueba de autenticidad de un solo uso, ligada a la carpeta y al modo, antes de abrir una sesión del broker. Las concesiones terminan al cerrarse el transporte, al revocarlas o al caducar. Un reinicio del broker invalida las concesiones en memoria. Si una conversación abierta pierde la conexión, reabre el proyecto para que se emita otra conforme a la inscripción vigente.
+
+Un proceso con terminal y acceso libre al sistema de archivos conserva los privilegios de su cuenta. Para proteger otras instalaciones frente a ese proceso, el despliegue necesita un límite de sistema operativo, por ejemplo una instancia separada con Bubblewrap y montajes explícitos. El aislamiento de recuerdos y la visibilidad de ficheros son propiedades distintas. Este conector se ha verificado en Linux. El acceso desde otros clientes o plataformas requiere evidencia propia.

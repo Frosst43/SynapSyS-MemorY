@@ -73,14 +73,16 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
         ),
     )
 
-    if policy.permits("write"):
+    # rc8 separa CREATE y UPDATE: 'write' conserva su significado de rc7
+    # (implica ambos) y 'create'/'update' permiten conceder uno sin el otro.
+    if policy.permits("create"):
         @server.tool()
         def memory_remember(
             body: str, title: str = "", kind: str = "fact", importance: int = 3,
             tags: list[str] | None = None, ttl_days: int | None = None,
         ) -> dict:
-            """Guarda un recuerdo en el proyecto permitido para este conector."""
-            policy.require("write")
+            """Guarda un recuerdo nuevo en el proyecto permitido para este conector."""
+            policy.require("create")
             saved = store.remember(body, title=title, kind=kind, importance=importance,
                                    tags=tags, source=f"mcp:{policy.client}", ttl_days=ttl_days)
             if not policy.permits("read"):
@@ -89,6 +91,7 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
                         "revision": record["revision"]}
             return saved
 
+    if policy.permits("update"):
         @server.tool()
         def memory_update(id: str, body: str, expected_revision: int, title: str = "",
                           tags: list[str] | None = None, importance: int | None = None) -> dict | None:
@@ -97,7 +100,7 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
             tags e importance son opcionales: si se omiten se conservan
             los valores actuales del recuerdo.
             """
-            policy.require("write")
+            policy.require("update")
             updated = store.update(id, body=body, title=title,
                                    expected_revision=expected_revision,
                                    tags=tags, importance=importance)
@@ -172,26 +175,45 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
     return server
 
 
-def main() -> None:
+def _configure_logging() -> None:
     # SDK v1 logs caller-supplied names and stream exceptions before the
     # tool handler can validate them. Limit this policy to our stdio process.
     sdk_logger = logging.getLogger("mcp")
     sdk_logger.handlers = [_ProtocolDiagnostic(logging.WARNING)]
     sdk_logger.propagate = False
+
+
+def run_broker_stdio(socket_path: str, token: str) -> None:
+    _configure_logging()
+    with BrokerClient(socket_path, token) as store:
+        profile = store.profile()
+        policy = ConnectorPolicy.from_values(profile["client"], ",".join(profile["rights"]))
+        make_server(store, policy).run(transport="stdio")
+
+
+def main() -> None:
     # A session must use the trusted broker when configured. The broker derives
     # rights and project from the token; MCP clients cannot escalate via env.
     broker_socket = os.environ.get("SYMEM_BROKER_SOCKET", "")
     if broker_socket:
-        token = token_from_environment()
-        with BrokerClient(broker_socket, token) as store:
-            profile = store.profile()
-            policy = ConnectorPolicy.from_values(profile["client"], ",".join(profile["rights"]))
-            make_server(store, policy).run(transport="stdio")
+        run_broker_stdio(broker_socket, token_from_environment())
         return
+    _configure_logging()
     # Default fail closed: direct SQLite explicitly disabled in new profiles.
     if os.environ.get("SYMEM_ALLOW_LEGACY_DIRECT") != "1":
         raise RuntimeError("MCP exige SYMEM_BROKER_SOCKET y SYMEM_SESSION_TOKEN; modo SQLite directo desactivado")
     # Modo heredado opt-in, SOLO agentes locales de confianza.
+    # rc8 (H-4): aviso ruidoso y visible. Con este modo no hay concesiones
+    # por token ni aislamiento fuerte por sesión: los derechos y el proyecto
+    # salen del entorno del proceso. La retirada del modo queda para la
+    # versión estable; mientras exista, debe ser imposible de pasar por alto.
+    logging.getLogger(__name__).warning(
+        "AVISO: modo SQLite directo heredado activo (SYMEM_ALLOW_LEGACY_DIRECT=1). "
+        "Sin broker no hay concesiones por token ni aislamiento fuerte por sesion; "
+        "los derechos y el proyecto salen del entorno del proceso. Uselo solo con "
+        "agentes locales de confianza. Defina SYMEM_BROKER_SOCKET y "
+        "SYMEM_SESSION_TOKEN para restaurar el aislamiento."
+    )
     policy = ConnectorPolicy.from_environment()
     with MemoryStore(
         os.environ.get("SYMEM_DB"),

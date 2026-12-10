@@ -82,6 +82,7 @@ class PersistentPilotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / 'open'
             directory.mkdir(mode=0o755)
+            directory.chmod(0o755)  # La umask del entorno no debe romper la premisa del fixture.
             with self.assertRaises(PermissionError):
                 MODULE.run(directory / 'memory.sqlite3', evidence=False)
             self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o755)

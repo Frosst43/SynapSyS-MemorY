@@ -92,6 +92,7 @@ class OSBoundaryTests(unittest.TestCase):
     def test_group_socket_explicit_and_admin_private(self):
         base = self.root / "separate"
         base.mkdir(mode=0o710)
+        base.chmod(0o710)  # La umask del entorno no debe romper la premisa del fixture.
         data = base / "data.sock"
         admin = base / "admin.sock"
         b = BrokerDaemon(base / "db.sqlite3", data, admin, admin_key=self.secret,

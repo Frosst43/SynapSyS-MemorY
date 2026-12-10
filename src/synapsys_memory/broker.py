@@ -24,6 +24,7 @@ from typing import Any
 
 from .admin_reader import AdminReader
 from .cross_query import CrossQueryPolicy, CrossQueryQueue
+from .denial_audit import MAX_DENIALS, DenialTrail
 from .policy import ConnectorPolicy
 from .secureio import strict_json_loads
 from .store import MemoryStore, MemoryConflictError, _scope, read_approved_bodies
@@ -33,11 +34,17 @@ MAX_RESPONSE = 1024 * 1024
 MAX_SESSIONS = 1024
 MAX_STORES = 32
 MAX_HANDLERS = 32
+# Derechos suficientes por acción. rc7 usaba un único derecho por acción
+# ('write' para remember/update); rc8 separa CREATE y UPDATE del gate y
+# 'write' conserva su significado: implica crear y actualizar. La comprobación
+# es intersección: basta un derecho del conjunto para autorizar la acción.
 RIGHTS_BY_ACTION = {
-    "remember": "write", "update": "write", "forget": "delete",
-    "recall": "read", "recent": "read", "get": "read",
-    "stats": "read", "audit": "read",
-    "cross_query_request": "read", "cross_query_collect": "read",
+    "remember": frozenset({"write", "create"}),
+    "update": frozenset({"write", "update"}),
+    "forget": frozenset({"delete"}),
+    "recall": frozenset({"read"}), "recent": frozenset({"read"}), "get": frozenset({"read"}),
+    "stats": frozenset({"read"}), "audit": frozenset({"read"}),
+    "cross_query_request": frozenset({"read"}), "cross_query_collect": frozenset({"read"}),
 }
 
 
@@ -51,6 +58,21 @@ ALLOWED_ARGS = {
     "cross_query_request": {"source_project", "query", "limit", "max_bytes", "ttl_seconds"},
     "cross_query_collect": {"request_id"},
 }
+
+
+def _audit_action(action, vocabulary=ALLOWED_ARGS):
+    # Solo nombres de acción conocidos entran al rastro de denegaciones;
+    # nunca texto libre del cliente.
+    return action if isinstance(action, str) and action in vocabulary else None
+
+
+# Vocabulario de acciones del canal de administración, separado del de datos.
+ADMIN_ACTIONS = frozenset({
+    "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget",
+    "cross_query_list", "cross_query_show", "cross_query_approve",
+    "cross_query_deny", "cross_query_cancel", "capabilities",
+    "grant", "switch", "revoke", "sessions", "denials",
+})
 
 
 def _expired(grant: dict) -> bool:
@@ -243,6 +265,7 @@ class _Handler(socketserver.StreamRequestHandler):
             if self.server.admin:
                 # La clave no sustituye la identidad OS del administrador.
                 if peer_uid != os.geteuid():
+                    self.server.broker._denials.record("admin_uid_mismatch", peer_uid=peer_uid)
                     raise PermissionError("Administrador del broker no autorizado")
                 if set(message) == {"panel_hello"}:
                     nonce = message["panel_hello"]
@@ -299,6 +322,7 @@ class BrokerDaemon:
         self.client_gid = client_gid
         self._admin_hash = hashlib.sha256(admin_key.encode()).digest()
         self._lock = threading.RLock()
+        self._denials = DenialTrail()
         self._sessions: dict[str, dict] = {}
         self._tokens: dict[bytes, str] = {}
         self._cross = CrossQueryQueue(cross_query_policy)
@@ -443,6 +467,8 @@ class BrokerDaemon:
         auth = msg.get("admin_key")
         if not isinstance(auth, str) or not hmac.compare_digest(
                 hashlib.sha256(auth.encode()).digest(), self._admin_hash):
+            self._denials.record("admin_unauthorized",
+                                 action=_audit_action(msg.get("action"), ADMIN_ACTIONS))
             raise PermissionError("No autorizado")
         action = msg.get("action")
         args = msg.get("args", {})
@@ -450,6 +476,8 @@ class BrokerDaemon:
             raise ValueError("Args invalidos")
         with self._lock:
             if self._stopping:
+                self._denials.record("broker_stopping",
+                                     action=_audit_action(action, ADMIN_ACTIONS))
                 raise PermissionError("Broker stopping")
             self._prune_sessions()
             if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget"):
@@ -465,8 +493,11 @@ class BrokerDaemon:
                 if args or set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Solicitud de capacidades no válida")
                 return {"protocol": 1, "instance": self._instance_id,
+                        # rc8 anuncia el rastro de denegaciones como capacidad
+                        # aditiva: los clientes rc7 lo ignoran sin romperse.
                         "features": ["project-grants", "session-revocation",
-                                                     "peer-uid", "one-shot-cross-query"],
+                                     "peer-uid", "one-shot-cross-query",
+                                     "denial-audit"],
                         "cross_query_mode": self._cross.policy.mode}
             if action == "grant":
                 session = _scope(args["session"], "session")
@@ -505,6 +536,13 @@ class BrokerDaemon:
                          "project": g["project"], "rights": sorted(g["rights"]),
                          "peer_uid": g["peer_uid"], "expires_at": int(g["expires_at"])}
                         for s, g in self._sessions.items() if not _expired(g)]
+            if action == "denials":
+                if set(msg) != {"admin_key", "action", "args"} or set(args) - {"limit"}:
+                    raise ValueError("Solicitud de denegaciones no valida")
+                limit = args.get("limit", 50)
+                if type(limit) is not int or not 1 <= limit <= MAX_DENIALS:
+                    raise ValueError("limit debe ser un entero entre 1 y 256")
+                return self._denials.snapshot(limit)
             raise ValueError("Accion admin desconocida")
 
     def _panel(self, action: str, args: dict):
@@ -538,9 +576,13 @@ class BrokerDaemon:
         action = msg.get("action")
         args = msg.get("args", {})
         if not isinstance(token, str) or not 32 <= len(token) <= 512 or not isinstance(args, dict):
+            self._denials.record("credential_invalid",
+                                 action=_audit_action(action), peer_uid=peer_uid)
             raise PermissionError("Credencial invalida")
         with self._lock:
             if self._stopping:
+                self._denials.record("broker_stopping",
+                                     action=_audit_action(action), peer_uid=peer_uid)
                 raise PermissionError("Broker stopping")
             token_hash = hashlib.sha256(token.encode()).digest()
             session = self._tokens.get(token_hash)
@@ -553,12 +595,24 @@ class BrokerDaemon:
                 self._cross.invalidate(session)
                 grant = None
             if grant is None:
+                self._denials.record("session_invalid", action=_audit_action(action),
+                                     session=session, peer_uid=peer_uid)
                 raise PermissionError("Sesion revocada, desconocida o caducada")
+            # Identificadores ya validados por el propietario; nunca entran
+            # token, cuerpos ni consultas al rastro de denegaciones.
+            scope = {"session": session, "client": grant["client"],
+                     "space": grant["space"], "project": grant["project"],
+                     "peer_uid": peer_uid}
             if peer_uid != grant["peer_uid"]:
+                self._denials.record("peer_uid_mismatch",
+                                     action=_audit_action(action), **scope)
                 raise PermissionError("El UID del proceso no coincide con la sesion")
             if not isinstance(action, str) or action not in ALLOWED_ARGS:
+                self._denials.record("action_not_allowed", **scope)
                 raise PermissionError("Accion no permitida")
             if any(k in args for k in ("project", "space", "client", "rights", "source", "actor", "peer_uid")):
+                self._denials.record("context_selection_forbidden",
+                                     action=_audit_action(action), **scope)
                 raise PermissionError("No se permite elegir contexto")
             if set(args) - ALLOWED_ARGS[action]:
                 raise ValueError("Unknown operation fields")
@@ -570,21 +624,29 @@ class BrokerDaemon:
                 return {k: (sorted(v) if isinstance(v, frozenset) else v)
                         for k, v in grant.items() if k in ("client", "space", "project", "rights", "expires_at")}
             if action not in RIGHTS_BY_ACTION:
+                self._denials.record("action_not_allowed",
+                                     action=_audit_action(action), **scope)
                 raise PermissionError("Accion no permitida")
-            if RIGHTS_BY_ACTION[action] not in grant["rights"]:
+            if not (RIGHTS_BY_ACTION[action] & grant["rights"]):
+                self._denials.record("right_not_granted",
+                                     action=_audit_action(action), **scope)
                 raise PermissionError("Permiso no concedido")
             if action in ("cross_query_request", "cross_query_collect"):
                 if set(msg) != {"token", "action", "args"}:
                     raise ValueError("Invalid cross-query fields")
-                if action == "cross_query_request":
-                    # Reclaim queue capacity only for an authenticated request.
-                    # Ordinary calls check just their own credential.
-                    self._cross.prune(self._sessions)
-                    return self._cross.create(session, grant, **args)
-                return self._cross.collect(
-                    session, grant, args["request_id"],
-                    lambda **options: read_approved_bodies(self.db, **options),
-                )
+                try:
+                    if action == "cross_query_request":
+                        # Reclaim queue capacity only for an authenticated request.
+                        # Ordinary calls check just their own credential.
+                        self._cross.prune(self._sessions)
+                        return self._cross.create(session, grant, **args)
+                    return self._cross.collect(
+                        session, grant, args["request_id"],
+                        lambda **options: read_approved_bodies(self.db, **options),
+                    )
+                except PermissionError:
+                    self._denials.record("cross_query_denied", action=action, **scope)
+                    raise
             key = (grant["space"], grant["project"], grant["client"])
             store = self._stores.get(key)
             if store is None:
