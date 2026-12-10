@@ -31,6 +31,12 @@ KINDS = frozenset({"fact", "decision", "preference", "episode", "summary", "task
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
 _WORD = re.compile(r"\w+", flags=re.UNICODE)
 _DEFAULT_DB = Path.home() / ".local" / "share" / "synapsys-memory" / "memory.sqlite3"
+# Characters of body kept before a match when a recall excerpt must be trimmed.
+_EXCERPT_CONTEXT = 160
+# Code points offered to FTS5's highlight() as excerpt markers. Control
+# characters come first; the private-use range extends the search so that a
+# body already storing control characters cannot cost the batch its excerpts.
+_MARKER_CODE_POINTS = tuple(range(0x01, 0x20)) + tuple(range(0xE000, 0xE080))
 
 
 def _now_ms() -> int:
@@ -97,6 +103,85 @@ def _public(row: sqlite3.Row) -> dict[str, Any]:
         "updated_ms": row["updated_ms"],
         "expires_ms": row["expires_ms"],
     }
+
+
+def _marker_pair(bodies: list[str]) -> tuple[str, str] | None:
+    """Two distinct code points absent from every body, or None if none are free.
+
+    Markers that occur in a body would make highlight()'s output ambiguous, so
+    the search walks the candidate ranges instead of settling for a collision.
+    A body could still hold every candidate; recall bounds the batch at 20
+    bodies of 20000 characters, so the astral plane always has room left.
+    """
+    free: list[str] = []
+    for code_point in _MARKER_CODE_POINTS:
+        char = chr(code_point)
+        if not any(char in body for body in bodies):
+            free.append(char)
+            if len(free) == 2:
+                return free[0], free[1]
+    present = {char for body in bodies for char in body}
+    free = []
+    for code_point in range(0x10000, 0x110000):
+        char = chr(code_point)
+        if char not in present:
+            free.append(char)
+            if len(free) == 2:
+                return free[0], free[1]
+    return None
+
+
+def _matched_spans(marked: str, open_mark: str, close_mark: str) -> list[tuple[int, int]]:
+    """Body offsets [start, end) of every span FTS5 marked, in document order.
+
+    Markers never occur in the body, so skipping each marker while walking the
+    marked text yields offsets that index the original body directly.
+    """
+    spans: list[tuple[int, int]] = []
+    cursor = 0
+    offset = 0
+    while True:
+        start = marked.find(open_mark, cursor)
+        if start < 0:
+            return spans
+        end = marked.find(close_mark, start)
+        if end < 0:
+            return spans
+        offset += start - cursor
+        length = end - start - len(open_mark)
+        spans.append((offset, offset + length))
+        cursor = end + len(close_mark)
+        offset += length
+
+
+def _match_window(body: str, marked: str, open_mark: str, close_mark: str,
+                  allowed: int) -> str | None:
+    """Literal slice of `body` showing a match FTS5 indexed in it.
+
+    `marked` is highlight() over the body column, using FTS5's own tokenizer,
+    so case and diacritics are resolved exactly as the index resolved them.
+    The marked text is trusted only when it round-trips to the literal `body`;
+    a body highlight() cannot reproduce, or one with no indexed match, yields
+    None and the caller keeps the beginning of the body. `allowed` must be
+    smaller than len(body), which is the only case a trimmed excerpt reaches.
+    """
+    if marked.replace(open_mark, "").replace(close_mark, "") != body:
+        return None
+    spans = _matched_spans(marked, open_mark, close_mark)
+    if not spans:
+        return None
+    start, end = spans[0]
+    # An OR query can index a match too long for the budget. Showing only its
+    # head would hide a later match that does fit, so prefer the first match
+    # that fits whole and fall back to the first one when none does.
+    for candidate_start, candidate_end in spans:
+        if candidate_end - candidate_start <= allowed:
+            start, end = candidate_start, candidate_end
+            break
+    # Prefer showing the whole match; spend what is left on leading context.
+    lead = min(_EXCERPT_CONTEXT, start, max(0, allowed - (end - start)))
+    window = max(0, min(start - lead, len(body) - allowed))
+    return body[window:window + allowed]
 
 
 def read_approved_bodies(path: str | Path, *, space: str, project: str,
@@ -575,6 +660,8 @@ class MemoryStore:
             candidates.append((score, row))
         candidates.sort(key=lambda item: item[0], reverse=True)
         result: list[dict[str, Any]] = []
+        # (row_id, entry, literal body, per-result budget) for trimmed bodies.
+        trimmed: list[tuple[int, dict[str, Any], str, int]] = []
         remaining = max_chars
         for score, row in candidates[:limit]:
             if remaining <= 0:
@@ -587,7 +674,44 @@ class MemoryStore:
             entry["score"] = round(score, 4)
             result.append(entry)
             remaining -= len(entry["body"])
+            if entry["truncated"]:
+                trimmed.append((row["row_id"], entry, original, allowed))
+        if trimmed:
+            self._center_excerpts_on_matches(match, trimmed)
         return result
+
+    def _center_excerpts_on_matches(self, match: str,
+                                    trimmed: list[tuple[int, dict[str, Any], str, int]]) -> None:
+        """Re-slice trimmed bodies around the match FTS5 indexed in each body.
+
+        highlight() runs on the body column with the index's own tokenizer, so
+        a match far into a long body still appears in the excerpt. Bodies whose
+        hit came only from the title or the tags keep their beginning, and a
+        body highlight() cannot reproduce byte for byte is left untouched.
+        """
+        markers = _marker_pair([body for _, _, body, _ in trimmed])
+        if markers is None:
+            return
+        open_mark, close_mark = markers
+        # Column 1 of memory_fts is the body; the row ids come from the ranked
+        # query above, so no other space or project can leak into this read.
+        placeholders = ",".join("?" * len(trimmed))
+        with self._lock:
+            rows = self._db.execute(f"""
+                SELECT memory_fts.rowid AS row_id,
+                       highlight(memory_fts, 1, ?, ?) AS marked
+                FROM memory_fts
+                WHERE memory_fts MATCH ? AND memory_fts.rowid IN ({placeholders})
+            """, (open_mark, close_mark, match,
+                  *(row_id for row_id, _, _, _ in trimmed))).fetchall()
+        marked = {row["row_id"]: row["marked"] for row in rows}
+        for row_id, entry, original, allowed in trimmed:
+            text = marked.get(row_id)
+            if text is None:
+                continue
+            window = _match_window(original, text, open_mark, close_mark, allowed)
+            if window is not None:
+                entry["body"] = window
 
     def stats(self) -> dict[str, Any]:
         now = _now_ms()

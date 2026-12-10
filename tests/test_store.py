@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from synapsys_memory.store import MemoryStore
+from synapsys_memory.store import MemoryStore, _MARKER_CODE_POINTS
 from synapsys_memory.cli import main
 
 
@@ -117,6 +117,71 @@ class StoreTests(unittest.TestCase):
             self.db.recall("memoria", limit=50)
         with self.assertRaises(ValueError):
             self.db.recall("memoria", max_chars=2)
+
+    def test_recall_excerpt_centers_on_a_deep_body_match(self):
+        body = "texto previo irrelevante " * 60 + " Configuración de contraseñas segura."
+        uid = self.db.remember(body, title="Profundo")["memory"]["id"]
+        # FTS5 folds case and diacritics, so every spelling must reach the same
+        # deep match and the excerpt must stay a literal slice of the body.
+        for query in ("contraseñas", "CONTRASEÑAS", "contrasenas"):
+            hit = self.db.recall(query, max_chars=200)[0]
+            self.assertEqual(200, len(hit["body"]))
+            self.assertIn("contraseñas", hit["body"])
+            self.assertNotEqual(body[:200], hit["body"])
+            self.assertIn(hit["body"], body)
+            self.assertTrue(hit["truncated"])
+        self.assertEqual(body, self.db.get(uid)["body"])
+
+    def test_recall_excerpt_keeps_beginning_for_title_or_tag_hit(self):
+        body = ("cuerpo neutro " * 200).rstrip()
+        uid = self.db.remember(body, title="Caché distribuida",
+                               tags=["caché"])["memory"]["id"]
+        hit = self.db.recall("caché", max_chars=200)[0]
+        self.assertEqual(body[:200], hit["body"])
+        self.assertTrue(hit["truncated"])
+        self.assertEqual(body, self.db.get(uid)["body"])
+
+    def test_recall_excerpt_prefers_a_match_that_fits(self):
+        # An OR query can index a match too long for the budget. The first
+        # match is 150 letters and the second is exactly the 100-letter
+        # budget, so the excerpt must show the second one whole rather than
+        # the head of the first.
+        first_term = "A" * 150
+        exact_term = "b" * 100
+        body = first_term + " " + exact_term + " " + "cola " * 400
+        self.db.remember(body, title="OR")
+        hit = self.db.recall(first_term + " " + exact_term, max_chars=100)[0]
+        self.assertEqual(exact_term, hit["body"])
+        self.assertTrue(hit["truncated"])
+        self.assertIn(hit["body"], body)
+
+    def test_recall_excerpts_are_not_disabled_by_control_characters(self):
+        # One body holds every code point offered as a marker, so the fixed
+        # list is exhausted; a second body must still get its own excerpt.
+        saved = {}
+        hostile = "".join(chr(code) for code in _MARKER_CODE_POINTS)
+        hostile += "cola " * 400 + "aguja"
+        normal = "cuerpo " * 400 + "aguja"
+        for title, body in (("Hostil", hostile), ("Normal", normal)):
+            saved[self.db.remember(body, title=title)["memory"]["id"]] = body
+        hits = self.db.recall("aguja", limit=5, max_chars=6000)
+        self.assertEqual(2, len(hits))
+        for hit in hits:
+            original = saved[hit["id"]]
+            self.assertIn("aguja", hit["body"])
+            self.assertNotEqual(original[:2000], hit["body"])
+            self.assertIn(hit["body"], original)
+            self.assertTrue(hit["truncated"])
+
+    def test_recall_excerpt_stays_literal_when_highlight_cannot_reproduce(self):
+        # SQLite text is NUL-terminated, so highlight() cannot reproduce a body
+        # with an embedded NUL. The guard must keep the literal beginning.
+        body = "n" * 500 + "\x00" + "a" * 1500 + " aguja final"
+        uid = self.db.remember(body, title="Nulo")["memory"]["id"]
+        hit = self.db.recall("aguja", max_chars=200)[0]
+        self.assertEqual(body[:200], hit["body"])
+        self.assertTrue(hit["truncated"])
+        self.assertEqual(body, self.db.get(uid)["body"])
 
     def test_update_reindexes(self):
         uid = self.db.remember("La planta es roja", title="Color")["memory"]["id"]
