@@ -252,10 +252,12 @@ class MemoryStore:
                     fingerprint TEXT NOT NULL,
                     UNIQUE(space, project, fingerprint)
                 );
-                CREATE INDEX IF NOT EXISTS idx_memory_scope_time
-                    ON memories(space, project, updated_ms DESC);
-                CREATE INDEX IF NOT EXISTS idx_memory_scope_kind
-                    ON memories(space, project, kind);
+                CREATE INDEX IF NOT EXISTS idx_memory_project_updated
+                    ON memories(space, project, updated_ms DESC, row_id DESC);
+                CREATE INDEX IF NOT EXISTS idx_memory_kind_updated
+                    ON memories(space, project, kind, updated_ms DESC, row_id DESC);
+                DROP INDEX IF EXISTS idx_memory_scope_time;
+                DROP INDEX IF EXISTS idx_memory_scope_kind;
                 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
                     title, body, tags_json,
                     content='memories', content_rowid='row_id',
@@ -443,16 +445,17 @@ class MemoryStore:
         uid: str,
         *,
         body: str,
-        title: str = "",
+        title: str | None = None,
         importance: int | None = None,
         tags: list[str] | None = None,
         expected_revision: int | None = None,
     ) -> dict[str, Any] | None:
         uid = _text(uid, "id", 100)
         body = _text(body, "body", 20_000)
-        if not isinstance(title, str):
-            raise ValueError("title debe ser texto")
-        title = _text(title, "title", 160) if title.strip() else body[:100].splitlines()[0]
+        if title is not None:
+            if not isinstance(title, str):
+                raise ValueError("title debe ser texto")
+            title = _text(title, "title", 160) if title.strip() else body[:100].splitlines()[0]
         if importance is not None and (type(importance) is not int or not 1 <= importance <= 5):
             raise ValueError("importance debe estar entre 1 y 5")
         if expected_revision is not None and (type(expected_revision) is not int or expected_revision < 1):
@@ -463,6 +466,8 @@ class MemoryStore:
                 return None
             if expected_revision is not None and current["revision"] != expected_revision:
                 raise MemoryConflictError("Revision distinta; recupera de nuevo el recuerdo")
+            if title is None:
+                title = current["title"]
             tags_json = json.dumps(_tags(tags) if tags is not None else current["tags"], ensure_ascii=False)
             fingerprint = self._fingerprint(current["kind"], title, body)
             try:
@@ -498,6 +503,49 @@ class MemoryStore:
         with self._lock:
             rows = self._db.execute(sql, params).fetchall()
         return [_public(row) for row in rows]
+
+    def project_context(self) -> dict[str, list[dict[str, Any]]]:
+        """A bounded, read-only view of the current project's saved work."""
+        excerpt_chars = 400
+        live = "FROM memories WHERE space=:space AND project=:project AND (expires_ms IS NULL OR expires_ms > :now)"
+        newest = "ORDER BY updated_ms DESC, row_id DESC"
+        # Pick row IDs first. One SQL statement gives every category the
+        # same SQLite snapshot, even when another process updates a memory.
+        with self._lock:
+            rows = self._db.execute(f"""
+                WITH summary AS (
+                    SELECT row_id {live} AND kind='summary' {newest} LIMIT 1
+                ), tasks AS (
+                    SELECT row_id {live} AND kind='task' {newest} LIMIT 2
+                ), decisions AS (
+                    SELECT row_id {live} AND kind='decision' {newest} LIMIT 2
+                ), continuity AS (
+                    SELECT row_id, 0 AS section FROM summary
+                    UNION ALL SELECT row_id, 1 FROM tasks
+                    UNION ALL SELECT row_id, 2 FROM decisions
+                ), fallback AS (
+                    SELECT row_id {live} {newest} LIMIT 3
+                ), selected AS (
+                    SELECT row_id, section FROM continuity
+                    UNION ALL SELECT row_id, 3 FROM fallback WHERE NOT EXISTS (SELECT 1 FROM continuity)
+                )
+                SELECT m.uid AS id, m.revision, m.kind, m.title,
+                       substr(CAST(m.body AS BLOB), 1, :max_bytes) AS prefix,
+                       length(CAST(m.body AS BLOB)) AS body_bytes, encoding
+                FROM selected JOIN memories AS m USING (row_id) CROSS JOIN pragma_encoding
+                ORDER BY selected.section, m.updated_ms DESC, m.row_id DESC
+            """, {"space": self.space, "project": self.project, "now": _now_ms(),
+                  "max_bytes": 4 * excerpt_chars}).fetchall()
+        items = []
+        for row in rows:
+            # At most four bytes per character in SQLite's UTF encodings. Slicing bytes in SQL
+            # also preserves embedded NULs; only a trailing partial code point
+            # may need discarding before applying the character budget.
+            excerpt = row["prefix"].decode(row["encoding"], errors="ignore")[:excerpt_chars]
+            items.append({"id": row["id"], "revision": row["revision"], "kind": row["kind"],
+                          "title": row["title"], "excerpt": excerpt,
+                          "truncated": len(excerpt.encode(row["encoding"])) < row["body_bytes"]})
+        return {"items": items}
 
     def recall(self, query: str, *, limit: int = 5, max_chars: int = 4000) -> list[dict[str, Any]]:
         query = _text(query, "query", 500)

@@ -38,18 +38,20 @@ MAX_HANDLERS = 32
 # ('write' para remember/update); rc8 separa CREATE y UPDATE del gate y
 # 'write' conserva su significado: implica crear y actualizar. La comprobación
 # es intersección: basta un derecho del conjunto para autorizar la acción.
+FEATURE_UPDATE_PRESERVE_TITLE = "update-preserve-title"
+
 RIGHTS_BY_ACTION = {
     "remember": frozenset({"write", "create"}),
     "update": frozenset({"write", "update"}),
     "forget": frozenset({"delete"}),
     "recall": frozenset({"read"}), "recent": frozenset({"read"}), "get": frozenset({"read"}),
-    "stats": frozenset({"read"}), "audit": frozenset({"read"}),
+    "stats": frozenset({"read"}), "audit": frozenset({"read"}), "context": frozenset({"read"}),
     "cross_query_request": frozenset({"read"}), "cross_query_collect": frozenset({"read"}),
 }
 
 
 ALLOWED_ARGS = {
-    "profile": set(), "stats": set(),
+    "profile": set(), "stats": set(), "context": set(),
     "remember": {"body", "title", "kind", "importance", "tags", "ttl_days"},
     "recall": {"query", "limit", "max_chars"}, "recent": {"limit", "kind"},
     "get": {"id"}, "audit": {"id", "limit"},
@@ -168,6 +170,9 @@ class BrokerClient:
     def profile(self) -> dict:
         return self._op("profile")
 
+    def project_context(self) -> dict:
+        return self._op("context")
+
     def remember(self, body: str, *, title: str = "", kind: str = "fact",
                  importance: int = 3, tags: list[str] | None = None,
                  ttl_days: int | None = None, source: str | None = None) -> dict:
@@ -192,7 +197,7 @@ class BrokerClient:
     def get(self, uid: str) -> dict | None:
         return self._op("get", id=uid)
 
-    def update(self, uid: str, *, body: str, title: str = "",
+    def update(self, uid: str, *, body: str, title: str | None = None,
                expected_revision: int, importance: int | None = None,
                tags: list[str] | None = None) -> dict | None:
         return self._op("update", id=uid, body=body, title=title,
@@ -621,8 +626,12 @@ class BrokerDaemon:
                 if type(revision) is not int or revision < 1:
                     raise ValueError("A positive expected_revision is required")
             if action == "profile":
-                return {k: (sorted(v) if isinstance(v, frozenset) else v)
-                        for k, v in grant.items() if k in ("client", "space", "project", "rights", "expires_at")}
+                profile = {k: (sorted(v) if isinstance(v, frozenset) else v)
+                           for k, v in grant.items() if k in ("client", "space", "project", "rights", "expires_at")}
+                profile["features"] = ["project-context"] if "read" in grant["rights"] else []
+                if RIGHTS_BY_ACTION["update"] & grant["rights"]:
+                    profile["features"].append(FEATURE_UPDATE_PRESERVE_TITLE)
+                return profile
             if action not in RIGHTS_BY_ACTION:
                 self._denials.record("action_not_allowed",
                                      action=_audit_action(action), **scope)
@@ -670,6 +679,8 @@ class BrokerDaemon:
                 return store.recall(**args)
             if action == "recent":
                 return store.list_recent(**args)
+            if action == "context":
+                return store.project_context()
             if action == "get":
                 return store.get(args["id"])
             if action == "update":

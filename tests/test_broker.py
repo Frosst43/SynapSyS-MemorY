@@ -150,15 +150,22 @@ class BrokerTests(unittest.TestCase):
     def test_update_metadata_over_broker(self):
         token = self.grant(rights="read,write,delete")["token"]
         c = BrokerClient(self.sock, token)
-        uid = c.remember("Inicial", tags=["old"], importance=1)["memory"]["id"]
+        uid = c.remember("Inicial", title="Título elegido", tags=["old"], importance=1)["memory"]["id"]
         updated = c.update(uid, body="Actualizada", expected_revision=1,
                            tags=["new"], importance=4)
         self.assertEqual(["new"], updated["tags"])
         self.assertEqual(4, updated["importance"])
+        self.assertEqual("Título elegido", updated["title"])
         omitted = c.update(uid, body="Actualizada otra vez", expected_revision=2)
         self.assertEqual(["new"], omitted["tags"])
         self.assertEqual(4, omitted["importance"])
         self.assertEqual(3, omitted["revision"])
+        renamed = c.update(uid, body="Texto nuevo", title="Título nuevo", expected_revision=3)
+        with self.assertRaises(MemoryConflictError):
+            c.update(uid, body="Texto obsoleto", expected_revision=3)
+        self.assertEqual("Título nuevo", c.get(renamed["id"])["title"])
+        derived = c.update(uid, body="Primera línea\nSegunda línea", title="", expected_revision=4)
+        self.assertEqual("Primera línea", derived["title"])
 
     def test_admin_revocation_stops_old_session(self):
         old = BrokerClient(self.sock, self.grant()["token"])

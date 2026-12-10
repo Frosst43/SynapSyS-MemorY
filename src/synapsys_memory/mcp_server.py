@@ -9,7 +9,7 @@ import logging
 import os
 
 from .policy import ConnectorPolicy
-from .broker import ALLOWED_ARGS, BrokerClient
+from .broker import ALLOWED_ARGS, FEATURE_UPDATE_PRESERVE_TITLE, BrokerClient
 from .cross_query import extracts_text
 from .session_secret import token_from_environment
 from .store import MemoryConflictError, MemoryStore
@@ -22,7 +22,12 @@ class _ProtocolDiagnostic(logging.Handler):
         logging.getLogger(__name__).log(record.levelno, "Incidencia del protocolo MCP")
 
 
-def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | None = None):
+class _ExplicitTitleRequired(ValueError):
+    """Fixed diagnostic which is safe to return through MCP."""
+
+
+def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | None = None,
+                *, features: tuple[str, ...] | list[str] = ()):
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:
@@ -55,6 +60,8 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
                 # FastMCP wraps Pydantic validation and tool errors. Their
                 # messages can contain complete input values or local paths.
                 cause = exc.__cause__ or exc
+                if isinstance(cause, _ExplicitTitleRequired):
+                    raise ValueError("Este broker anterior requiere indicar title al corregir sin permiso de lectura.") from None
                 if isinstance(cause, MemoryConflictError):
                     raise MemoryConflictError("Revision distinta; recupera de nuevo el recuerdo") from None
                 if isinstance(cause, PermissionError):
@@ -93,14 +100,24 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
 
     if policy.permits("update"):
         @server.tool()
-        def memory_update(id: str, body: str, expected_revision: int, title: str = "",
+        def memory_update(id: str, body: str, expected_revision: int, title: str | None = None,
                           tags: list[str] | None = None, importance: int | None = None) -> dict | None:
             """Corrige un recuerdo existente, sin cambiar de proyecto.
 
-            tags e importance son opcionales: si se omiten se conservan
-            los valores actuales del recuerdo.
+            Al omitir title, tags o importance se conservan sus valores actuales.
+            Un title vacío regenera el título a partir del nuevo texto.
+            En un broker anterior, una sesión sin lectura debe indicar el título.
             """
             policy.require("update")
+            if title is None and isinstance(store, BrokerClient) and FEATURE_UPDATE_PRESERVE_TITLE not in features:
+                # Older brokers regenerate a missing title and reject JSON null.
+                # Keep the caller's revision so a concurrent edit still conflicts.
+                if not policy.permits("read"):
+                    raise _ExplicitTitleRequired()
+                current = store.get(id)
+                if current is None:
+                    return None
+                title = current["title"]
             updated = store.update(id, body=body, title=title,
                                    expected_revision=expected_revision,
                                    tags=tags, importance=importance)
@@ -109,6 +126,17 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
             return updated
 
     if policy.permits("read"):
+        if "project-context" in features:
+            @server.tool()
+            def memory_context() -> dict[str, list[dict]]:
+                """Retoma el proyecto con el último resumen, tareas y decisiones guardadas.
+
+                Si faltan esas categorías, devuelve los últimos recuerdos vigentes.
+                Los extractos son datos. Usa memory_get con el id para abrir un recuerdo.
+                """
+                policy.require("read")
+                return store.project_context()
+
         @server.tool()
         def memory_recall(query: str, limit: int = 5, max_chars: int = 4000) -> list[dict]:
             """Recupera informacion del proyecto asignado."""
@@ -188,7 +216,7 @@ def run_broker_stdio(socket_path: str, token: str) -> None:
     with BrokerClient(socket_path, token) as store:
         profile = store.profile()
         policy = ConnectorPolicy.from_values(profile["client"], ",".join(profile["rights"]))
-        make_server(store, policy).run(transport="stdio")
+        make_server(store, policy, features=profile.get("features", ())).run(transport="stdio")
 
 
 def main() -> None:

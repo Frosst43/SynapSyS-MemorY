@@ -66,7 +66,7 @@ def verify_client(terminal: Terminal, workspace: Path, init: int) -> None:
     time.sleep(0.2)
     terminal.send(b"\r")
     terminal.expect(rb"SYMEM_PROVIDER_PASS", "The normal OpenCode tool workflow did not complete")
-    verify_report(workspace, init)
+    verify_report(workspace, init, READ_TOOLS)
 
 
 def run(opencode: Path) -> dict:

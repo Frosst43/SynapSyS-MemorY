@@ -72,7 +72,11 @@ async def main():
             await _session(client_sock, token=opencode, callback=writer)
 
             async def reader(session, tools):
-                assert "memory_recall" in tools and "memory_remember" not in tools, tools
+                assert {"memory_recall", "memory_context"} <= tools and "memory_remember" not in tools, tools
+                context = await session.call_tool("memory_context", {})
+                assert not context.isError, _joined(context)
+                item, = context.structuredContent["items"]
+                assert item["title"] == "Continuidad MCP" and item["revision"] == 1, item
                 result = await session.call_tool("memory_recall", {"query": "persistencia"})
                 assert not result.isError, _joined(result)
                 assert "memoria compartida" in _joined(result), _joined(result)
@@ -80,6 +84,8 @@ async def main():
 
             async def isolated(session, tools):
                 assert "memory_remember" not in tools, tools
+                context = await session.call_tool("memory_context", {})
+                assert not context.isError and context.structuredContent == {"items": []}, _joined(context)
                 result = await session.call_tool("memory_recall", {"query": "persistencia"})
                 assert not result.isError, _joined(result)
                 assert "memoria compartida" not in _joined(result), _joined(result)

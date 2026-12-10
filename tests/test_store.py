@@ -49,6 +49,48 @@ class StoreTests(unittest.TestCase):
             self.assertEqual([], other.recall("Secreto"))
         self.assertEqual(1, self.db.stats()["count"])
 
+    def test_scoped_live_fallback_in_an_existing_project(self):
+        for space, project in (("shared", "beta"), ("other", "synapsys")):
+            with MemoryStore(self.path, space=space, project=project) as other:
+                other.remember("foreign summary", kind="summary")
+                other.remember("foreign fact")
+        with patch("synapsys_memory.store._now_ms", return_value=1000):
+            self.db.remember("old summary", kind="summary", ttl_days=1)
+            self.db.remember("old fact", ttl_days=1)
+        with patch("synapsys_memory.store._now_ms", return_value=1000 + 86_400_000):
+            self.assertEqual(self.db.project_context(), {"items": []})
+            for label, kind in (("first", "fact"), ("second", "episode"),
+                                ("third", "preference"), ("fourth", "fact")):
+                self.db.remember(label, kind=kind)
+            items = self.db.project_context()["items"]
+            self.assertEqual([item["excerpt"] for item in items], ["fourth", "third", "second"])
+            self.assertTrue(all(not item["truncated"] for item in items))
+            self.db.remember("pending work", kind="task")
+            self.assertEqual([item["excerpt"] for item in self.db.project_context()["items"]],
+                             ["pending work"])
+
+    def test_selection_revisions_deterministic_order_and_bounded_unicode(self):
+        with patch("synapsys_memory.store._now_ms", return_value=2000):
+            for number in range(3):
+                for kind in ("summary", "task", "decision"):
+                    self.db.remember(f"{kind} {number}", kind=kind)
+            self.db.remember("recent, unrelated fact")
+            revised_id = self.db.list_recent(kind="task")[-1]["id"]
+        # A long body with an embedded NUL must retain all 400 characters of
+        # its excerpt. A body of exactly 400 characters must not be truncated.
+        bounded = "🐉" + "\x00" + "á" * 398
+        with patch("synapsys_memory.store._now_ms", return_value=3000):
+            self.db.update(revised_id, body=bounded + "tail" * 4000, title="updated task",
+                              expected_revision=1)
+            self.db.remember("🐉" * 400, title="new summary", kind="summary")
+            items = self.db.project_context()["items"]
+        self.assertEqual([item["title"] for item in items],
+                         ["new summary", "updated task", "task 2", "decision 2", "decision 1"])
+        self.assertEqual(items[1], {"id": revised_id, "revision": 2, "kind": "task",
+                                    "title": "updated task", "excerpt": bounded, "truncated": True})
+        self.assertEqual(items[0]["excerpt"], "🐉" * 400)
+        self.assertFalse(items[0]["truncated"])
+
     def test_shared_scope(self):
         saved = self.db.remember("Recuerdo accesible desde dos procesos", title="Compartido")
         with MemoryStore(self.path, space="shared", project="synapsys") as second:
@@ -198,7 +240,13 @@ class StoreTests(unittest.TestCase):
         with redirect_stdout(result):
             self.assertEqual(0, main(["--db", str(self.path), "--space", "shared", "--project", "synapsys",
                                      "remember", "Dato desde CLI", "--title", "Terminal"]))
-        self.assertTrue(json.loads(result.getvalue())["created"])
+        saved = json.loads(result.getvalue())
+        self.assertTrue(saved["created"])
+        result = StringIO()
+        with redirect_stdout(result):
+            self.assertEqual(0, main(["--db", str(self.path), "--space", "shared", "--project", "synapsys",
+                                     "update", saved["memory"]["id"], "Texto corregido"]))
+        self.assertEqual("Terminal", json.loads(result.getvalue())["title"])
 
 
 if __name__ == "__main__":

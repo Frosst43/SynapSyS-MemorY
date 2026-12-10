@@ -10,7 +10,7 @@ SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recu
 | Instalar Memory desde el escritorio | Ubuntu/Kubuntu 26.04 o Debian 13 | [Instalador gráfico](#instalador-gráfico) |
 | Dar a un asistente acceso a un proyecto | Linux | [Servicio local y conexiones de agentes](#servicio-local-y-conexiones-de-agentes) |
 
-La rama de desarrollo incluye una [integración de memoria por proyecto para DeepSeek Harness](docs/HARNESS.md).
+En la rama de desarrollo, un chat nuevo de DeepSeek Harness puede recuperar las decisiones y tareas guardadas en su proyecto con «¿por dónde lo dejamos?». También puedes pedirle que corrija una decisión anterior. [Usar Memory desde Harness](docs/HARNESS.md)
 
 ## Instalador gráfico
 

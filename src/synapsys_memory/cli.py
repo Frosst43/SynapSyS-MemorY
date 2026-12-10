@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     update = commands.add_parser("update", help="Corregir memoria existente")
     update.add_argument("id")
     update.add_argument("body")
-    update.add_argument("--title", default="")
+    update.add_argument("--title", help="Conserva el título si se omite. Un texto vacío lo regenera.")
     update.add_argument("--expected-revision", type=int,
                         help="Revision esperada (opcional en CLI directa; el broker la exige)")
     commands.add_parser("stats", help="Estadisticas")

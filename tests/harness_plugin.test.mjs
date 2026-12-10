@@ -42,6 +42,7 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   const generalMemory = { serverName: 'engram', transport: 'stdio', command }
   const events = new Map()
   const mounts = []
+  const sections = new Map()
   let guard
   let cleanup
   const native = {}
@@ -54,7 +55,18 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
           ? { resolve: () => ({ mode: state.mode }) } : { presetForSession: () => state.preset },
         plugin: (plugin, config) => {
           assert.equal(plugin, native)
-          const fiber = { config, ctx: { inject() {} }, dispose() { this.closed = true } }
+          const systemPrompt = {
+            section: section => sections.set(id, section),
+            getSectionOrder: name => name === 'MCP_SERVERS' ? 100 : undefined,
+          }
+          const fiber = {
+            config,
+            ctx: { inject: (services, register) => {
+              assert.deepEqual(services, ['systemPrompt'])
+              register({ systemPrompt })
+            } },
+            dispose() { this.closed = true },
+          }
           mounts.push(fiber)
           return fiber
         },
@@ -70,7 +82,10 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   const missing = agent('missing', { cwd: undefined })
   const host = {
     agents: { list: () => [a] },
-    tools: { guard: fn => { guard = fn } },
+    tools: {
+      guard: fn => { guard = fn },
+      get: (name, scope, toolSet) => toolSet.get(scope)?.get(name),
+    },
     effect: create => { cleanup = create() },
     on: (event, fn) => events.set(event, fn),
   }
@@ -84,9 +99,37 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   assert.equal(bMount.config.args.at(-1), '--read-only')
   assert.equal(generalMount.config.serverName, 'engram')
   assert.equal(generalMount.config.failOnStartupError, true)
+  assert.deepEqual([...sections.keys()], ['a', 'b'])
+  const text = (agent, scope, ...names) => {
+    const tools = new Map(names.map(name => ['mcp__synapsys_memory__' + name, {}]))
+    return sections.get(agent.id).text({ scope, toolSet: new Map([[scope, tools]]) })
+  }
+  const catalog = ['memory_context', 'memory_recent', 'memory_recall', 'memory_get', 'memory_update', 'memory_remember']
+  const instructions = text(a, a, ...catalog)
+  assert.match(instructions, /memory_context una sola vez/)
+  assert.doesNotMatch(instructions, /memory_recent/)
+  assert.match(instructions, /tema concreto.*memory_recall/)
+  assert.match(instructions, /petición explícita/)
+  assert.match(instructions, /memory_update.*mismo id.*expected_revision/)
+  assert.match(instructions, /conflicto de revisión, detente/)
+  assert.match(instructions, /Nunca crees un duplicado/)
+  assert.match(instructions, /memory_remember/)
+  assert.equal(text(a, general, ...catalog), '')
+  const legacy = text(a, a, 'memory_recent', 'memory_recall', 'memory_remember')
+  assert.match(legacy, /memory_recent una sola vez con limit=3/)
+  assert.doesNotMatch(legacy, /memory_context|memory_update/)
+  assert.match(legacy, /actualización no está disponible/)
+  const updateOnly = text(a, a, 'memory_update')
+  assert.match(updateOnly, /falta acceso de lectura/)
+  assert.doesNotMatch(updateOnly, /expected_revision/)
+  assert.doesNotMatch(text(a, a), /memory_context|memory_recent|memory_recall|memory_remember|memory_update/)
+  assert.doesNotMatch(text(b, b, ...catalog), /memory_remember|memory_update/)
   const permission = (agent, name) => guard({ agent, name })
   const save = 'mcp__synapsys_memory__memory_remember'
   const get = 'mcp__synapsys_memory__memory_get'
+  const context = 'mcp__synapsys_memory__memory_context'
+  assert.equal(permission(b, context), undefined)
+  for (const other of [general, nested, child, missing]) assert.ok(permission(other, context))
   assert.equal(permission(a, save), undefined)
   assert.ok(permission(b, save))
   assert.equal(permission(b, get), undefined)
@@ -97,12 +140,14 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   assert.ok(permission(nested, 'mcp__engram__mem_search'))
   a.state.mode = 'read-only'
   assert.ok(permission(a, save))
+  assert.doesNotMatch(text(a, a, ...catalog), /memory_remember|memory_update/)
   b.state.preset = 'programador-senior'
   assert.ok(permission(b, save), 'a read-only connector cannot be upgraded in place')
   await assert.rejects(created(agent('invalid')), /registro/)
   assert.equal(mounts.length, 3, 'a broken registry must not redirect a chat to Engram')
   events.get('agent/disposed')({ agent: a })
   assert.ok(permission(a, get))
+  assert.equal(text(a, a, ...catalog), '')
   await cleanup()
   assert.ok(bMount.closed && generalMount.closed)
 })

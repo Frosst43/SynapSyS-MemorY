@@ -34,7 +34,7 @@ from verify_persistent_memory import assert_forbidden
 
 HERE = Path(__file__).resolve().parent
 PROJECT_A, PROJECT_B = "project-a", "project-b"
-READ_TOOLS = {"memory_get", "memory_recall", "memory_audit", "memory_recent", "memory_stats"}
+READ_TOOLS = {"memory_get", "memory_recall", "memory_audit", "memory_recent", "memory_stats", "memory_context"}
 ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 
 
@@ -240,14 +240,16 @@ def verify_tui(terminal: Terminal, workspace: Path, init: int) -> None:
     terminal.expect(rb"synapsys-memory[ \t]*Connected", "OpenCode did not display synapsys-memory Connected")
     outcome = terminal.expect(rb"Synapsys MCP check (passed|failed)", "The TUI did not report the MCP call")
     require(outcome.group(1) == b"passed", "The interactive OpenCode MCP check failed")
-    verify_report(workspace, init)
+    # This fixture inventories the broker's raw MCP catalog. The two
+    # owner-approval tools are advertised here, but the probe calls only get.
+    verify_report(workspace, init, READ_TOOLS | {"memory_cross_query_request", "memory_cross_query_collect"})
 
 
-def verify_report(workspace: Path, init: int) -> None:
+def verify_report(workspace: Path, init: int, expected_tools: set[str]) -> None:
     report = json.loads(read_private(workspace / "symem-result.json", limit=4096))
     require(report["own_memory_matches"] is True and report["foreign_memory_null"] is True,
             "The MCP result did not prove project isolation")
-    require(set(report["read_only_tools"]) == READ_TOOLS, "Unexpected tools in the read-only MCP catalog")
+    require(set(report["read_only_tools"]) == expected_tools, "Unexpected tools in the read-only MCP catalog")
     service_pid = report["service_pid"]
     require(type(service_pid) is int and service_pid > 1, "Invalid OpenCode service PID")
     argv = Path(f"/proc/{init}/root/proc/{service_pid}/cmdline").read_bytes().split(b"\0")
