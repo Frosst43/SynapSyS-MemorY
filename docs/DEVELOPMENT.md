@@ -14,6 +14,12 @@ python3 -m venv .venv
 
 El [validador de la candidata](../scripts/validate_release.py) ejecuta la suite, la negociación MCP por stdio y la comunicación entre Bubblewrap y el broker. Usa datos temporales y escribe los registros y `summary.json` en la carpeta privada que indica al terminar. El resumen distingue los errores de ejecución y los componentes bloqueados por requisitos ausentes.
 
+Para comprobar la transición de permisos de `/plan` con una instalación real de Harness, apunta `HARNESS_APP` al directorio que contiene sus paquetes y ejecuta la prueba con su versión de Node. Usa una sesión en memoria y el controlador de planificación de esa instalación. [Prueba del modo Plan](../tests/harness_native_plan.test.mjs)
+
+```bash
+HARNESS_APP="$RUTA_APP_HARNESS" "$HARNESS_NODE" --test tests/harness_native_plan.test.mjs
+```
+
 Para validar por separado el aislamiento entre dos usuarios Linux, hay una comprobación opcional que requiere un entorno de prueba preparado con privilegios para cambiar de UID y la utilidad `setpriv`. [Prueba con dos identidades del sistema](../scripts/verify_os_two_uids.py)
 
 ## Alcance en Windows

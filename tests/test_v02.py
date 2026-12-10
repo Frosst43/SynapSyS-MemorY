@@ -23,7 +23,7 @@ class FakeFastMCP:
         self.instructions = instructions
         self.tools = {}
 
-    def tool(self):
+    def tool(self, **options):
         def register(func):
             self.tools[func.__name__] = func
             return func
@@ -44,6 +44,7 @@ class V02Tests(unittest.TestCase):
         fastmcp = types.ModuleType("mcp.server.fastmcp")
         fastmcp.FastMCP = FakeFastMCP
         with patch.dict(sys.modules, {"mcp": package, "mcp.server": server,
+                                       "mcp.types": types.SimpleNamespace(ToolAnnotations=types.SimpleNamespace),
                                        "mcp.server.fastmcp": fastmcp}):
             return make_server(self.store, policy)
 

@@ -73,6 +73,7 @@ def fake_mcp(store, rights="read,write"):
     modules = {name: types.ModuleType(name)
                for name in ("mcp", "mcp.server", "mcp.server.fastmcp")}
     modules["mcp.server.fastmcp"].FastMCP = FakeFastMCP
+    modules["mcp.types"] = types.SimpleNamespace(ToolAnnotations=types.SimpleNamespace)
     with patch.dict(sys.modules, modules):
         return mcp_server.make_server(store, ConnectorPolicy.from_values("test", rights))
 

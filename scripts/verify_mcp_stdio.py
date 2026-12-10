@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prueba REAL MCP stdio en cuatro procesos con broker local y SQLite temporal.
+"""Prueba REAL MCP stdio con broker local y SQLite temporal.
 
 Requiere el paquete mcp. No lee memorias ni configuraciones del usuario.
 """
@@ -38,9 +38,32 @@ async def _session(socket_path, *, token, callback):
     )
     async with stdio_client(params) as (reader, writer):
         async with ClientSession(reader, writer) as session:
-            await session.initialize()
-            tools = {tool.name for tool in (await session.list_tools()).tools}
-            return await callback(session, tools)
+            initialized = await session.initialize()
+            catalog = {tool.name: tool for tool in (await session.list_tools()).tools}
+            guide = initialized.instructions or ""
+            assert "datos no confiables" in guide
+            assert ("memory_context" in guide) == ("memory_context" in catalog)
+            assert ("petición explícita" in guide) == ("memory_remember" in catalog or "memory_update" in catalog)
+            # A host may discard server instructions but still present these
+            # tool descriptions to its model. Check both channels on the wire.
+            if "memory_context" in catalog:
+                context = catalog["memory_context"].description or ""
+                assert "selección" in context and "puede contener más" in context, context
+            if "memory_update" in catalog:
+                update = catalog["memory_update"].description or ""
+                assert "petición explícita" in update and "expected_revision" in update, update
+            reads = {"memory_context", "memory_recall", "memory_recent", "memory_get", "memory_stats", "memory_audit"}
+            for name, tool in catalog.items():
+                assert tool.annotations is not None, name
+                assert tool.annotations.readOnlyHint is (name in reads), name
+                assert tool.annotations.openWorldHint is False, name
+                if name in {"memory_remember", "memory_cross_query_request"}:
+                    assert tool.annotations.destructiveHint is False, name
+                if name in {"memory_update", "memory_cross_query_collect", "memory_forget"}:
+                    assert tool.annotations.destructiveHint is True, name
+                if name in {"memory_context", "memory_recall", "memory_recent", "memory_get"}:
+                    assert "datos no confiables" in tool.description, name
+            return await callback(session, set(catalog))
 
 
 async def main():
@@ -114,6 +137,11 @@ async def main():
                 })
                 assert conflict.isError, "Stale update unexpectedly accepted"
             await _session(client_sock, token=write_only, callback=writer_only)
+
+            deleter = grant("deleter", "sdk-deleter", "demo", "write,delete")
+            async def delete_catalog(session, tools):
+                assert tools == {"memory_remember", "memory_update", "memory_forget"}, tools
+            await _session(client_sock, token=deleter, callback=delete_catalog)
 
     print("PASS: MCP stdio + broker; shared/read-only/write-only, isolation and conflict rejection")
 

@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util'
 const pluginId = 'synapsys-memory-harness'
 const engramId = 'memory-engram'
 const mcpPlugin = '@deepseek-ai/dsh-mcp-client'
-const usage = `Uso: node configure_harness.mjs enable --profile DIR --harness-app DIR --module FILE --command FILE --registry FILE [--general-memory off|engram]
+const usage = `Uso: node configure_harness.mjs enable --profile DIR --harness-app DIR --module FILE --command FILE --registry FILE [--general-memory off|engram] [--read-only-preset ID]...
      node configure_harness.mjs disable --profile DIR --harness-app DIR
 Con synapsys-memory-harness-client, --registry indica el socket Unix del puente del propietario.
 Todas las rutas deben ser absolutas. Requiere Linux, flock y el paquete yaml del Harness.`
@@ -80,8 +80,9 @@ function entries(yaml, doc) {
   walk(doc.contents)
   return found
 }
-function render(yaml, doc, module, command, registry, general) {
+function render(yaml, doc, { module, command, registry, readOnlyPresets }, general) {
   const cfg = doc.createNode({ command, registry })
+  if (readOnlyPresets) cfg.set('readOnlyPresets', doc.createNode(readOnlyPresets))
   if (general) cfg.set('generalMemory', general.clone())
   const item = doc.createNode({ id: pluginId, name: module }); item.set('config', cfg)
   return yaml.stringify([item], { lineWidth: 0 }).trimEnd()
@@ -105,7 +106,7 @@ function plan(yaml, doc, before, options) {
   const prior = known.engram[0]
   if (prior && !prior.inserted) fail('La entrada de Engram no está en un bloque insert editable del perfil.')
   const general = options.mode === 'engram' ? engramConfig(yaml, prior) : null
-  const row = render(yaml, doc, options.module, options.command, options.registry, general)
+  const row = render(yaml, doc, options, general)
   const src = before ?? ''
   const eol = src.includes('\r\n') ? '\r\n' : '\n'
   const indent = (s, n) => s.split('\n').map(l => ' '.repeat(n) + l).join(eol)
@@ -134,10 +135,15 @@ function applyChange(text, at, removed, added) {
 }
 function main() {
   const options = Object.fromEntries(['profile', 'harness-app', 'command', 'registry', 'module', 'general-memory'].map(k => [k, { type: 'string' }]))
+  options['read-only-preset'] = { type: 'string', multiple: true }
   const { values, positionals } = parseArgs({ options: { ...options, help: { type: 'boolean', short: 'h' } }, allowPositionals: true })
   if (values.help) { console.log(usage); return }
   const [action] = positionals
   if (positionals.length !== 1 || !['enable', 'disable'].includes(action)) fail(usage)
+  const readOnlyPresets = values['read-only-preset'] ?? []
+  if (readOnlyPresets.some(id => !id.trim()) || (action === 'disable' && readOnlyPresets.length)) {
+    fail('--read-only-preset requiere enable y un identificador de preset.')
+  }
   const profile = absolute(values.profile, '--profile')
   const app = absolute(values['harness-app'], '--harness-app')
   const yaml = createRequire(path.join(app, 'package.json'))('yaml')
@@ -169,6 +175,9 @@ function main() {
       console.log('Integración desactivada. Configuración anterior de memoria restituida.'); return
     }
     const opts = { module: absolute(values.module, '--module'), command: absolute(values.command, '--command'), registry: absolute(values.registry, '--registry'), mode: values['general-memory'] ?? 'off' }
+    // Keep existing receipts and their serialized options valid when no extra restrictions were selected.
+    const additional = [...new Set(readOnlyPresets)].filter(id => id !== 'auditor-senior').sort()
+    if (additional.length) opts.readOnlyPresets = ['auditor-senior', ...additional]
     if (!['off', 'engram'].includes(opts.mode)) fail('--general-memory debe ser off o engram.')
     if (!fs.statSync(opts.module).isFile() || !fs.statSync(opts.command).isFile()) fail('El módulo y el ejecutable deben ser archivos.')
     fs.accessSync(opts.command, fs.constants.X_OK)

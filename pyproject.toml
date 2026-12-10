@@ -47,6 +47,7 @@ synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integ
 "share/icons/hicolor/512x512/apps" = ["src/synapsys_memory/assets/org.synapsys.MemoryPanel.png"]
 "share/synapsys-memory" = [
     "examples/systemd/synapsys-memory-broker.service",
+    "examples/AGENTS.memory.md",
     "scripts/configure_harness.mjs",
 ]
 

@@ -4,7 +4,9 @@ El conector de desarrollo se ha probado con DeepSeek Harness 0.2.2-rc.5 y un mod
 
 ## Trabajar con Qwen en un proyecto inscrito
 
-Puedes abrir un chat nuevo en la misma carpeta y escribir lo que necesitas. Al abrirlo, el plugin indica a Qwen cómo usar las herramientas que tiene disponibles. El contenido de los recuerdos se recupera cuando Qwen lo consulta.
+Puedes abrir un chat nuevo en la misma carpeta y escribir lo que necesitas. Memory distribuye las reglas de uso y la descripción de cada herramienta por MCP. En Harness, el plugin también orienta al modelo según las herramientas disponibles en ese turno. El contenido de los recuerdos se recupera cuando Qwen lo consulta.
+
+`AGENTS.md` es opcional. Si quieres que la guía de tu equipo mencione Memory, puedes incorporar el [bloque de ejemplo](../examples/AGENTS.memory.md). También se distribuye con el instalador y la rueda en `share/synapsys-memory/AGENTS.memory.md`, bajo el prefijo de instalación. El configurador solo gestiona la conexión del perfil de Harness.
 
 | Si le pides a Qwen… | Qué debería hacer |
 | --- | --- |
@@ -18,6 +20,12 @@ La reanudación breve se basa en lo guardado en Memory. El contexto presenta ext
 Con un broker anterior, `memory_recent` devuelve hasta tres registros completos en esa consulta de reanudación. Una corrección conserva el título leyéndolo antes de enviar la revisión esperada. Si el conector solo tiene permiso de actualización, ese broker necesita un título explícito. La versión actual conserva el título dentro de la propia operación de actualización.
 
 Un chat de solo lectura puede consultar el contexto y los recuerdos del proyecto. Si durante una conversación se reduce el permiso de Harness, una comprobación adicional bloquea las escrituras. La restricción del broker sigue vigente aunque cambie el prompt. Para consultar otro proyecto hace falta una solicitud de un solo uso aprobada por el propietario en el panel.
+
+## Planificación y modos personalizados
+
+En un preset que ofrezca `/plan`, puedes seguir consultando los recuerdos del proyecto mientras planificas. El conector comprueba el estado de planificación al ejecutar cada herramienta de SynapSyS Memory. En ese estado bloquea las altas, las correcciones y los borrados. También aplaza las consultas entre proyectos porque solicitarlas abre un trámite y recogerlas consume una aprobación. Al salir del plan vuelven a aplicarse los permisos de la sesión y del proyecto. Un proyecto inscrito en solo lectura conserva esa restricción.
+
+Harness mantiene el catálogo MCP de la conexión abierta. Una herramienta puede seguir apareciendo en él mientras su ejecución está bloqueada. En PTC, las llamadas desde `run_code` pasan por el mismo control. En Mínimo, que sustituye las secciones de instrucciones del sistema, el modelo puede consultar las descripciones que publica cada herramienta.
 
 ## Despliegue en un perfil de desarrollo
 
@@ -56,11 +64,17 @@ cat -- "$HOST_KEY_FILE" | SYMEM_HARNESS_BOOTSTRAP=stdin "$HARNESS_NODE" "$HARNES
 
 Selecciona la carpeta inscrita al crear el chat. La opción `off` deja las conversaciones generales del perfil piloto sin memoria. En perfiles que ya tengan una entrada stdio de Engram, `--general-memory engram` conserva explícitamente ese conector para chats generales. Una carpeta solapada con un proyecto protegido, un alias o un error de registro no habilita esa alternativa. El instalador conserva una copia privada para restaurar el perfil.
 
+Los presets que ya tengas pueden usar Memory. La inscripción del proyecto establece los derechos máximos, y el sandbox de la sesión puede reducirlos. Para declarar un rol propio de solo lectura incluso en un sandbox con escritura, añade `--read-only-preset mi-revisor` al comando `enable`. La opción admite varios identificadores y conserva la protección anterior de `auditor-senior`. Si el perfil ya estaba configurado, utiliza `disable` y luego `enable` con las nuevas opciones.
+
 Para retirar una carpeta, ejecuta `synapsys-memory-harness unregister --registry "$REGISTRY" --workspace "$WORKSPACE"` desde el entorno propietario. La operación cancela las concesiones vivas del proyecto emitidas por este registro. Si el broker estaba caído, repite la retirada al recuperarlo. Para quitar la integración del perfil utiliza `"$HARNESS_NODE" "$CONFIGURE" disable --profile "$PROFILE" --harness-app "$HARNESS_APP"`. El contenido almacenado y los demás perfiles se conservan.
 
 ## Alcance comprobado
 
 En la prueba de continuidad con Qwen4 local se crearon dos proyectos vacíos. En el primero, Qwen guardó una decisión y luego corrigió su valor en el mismo recuerdo. El título se conservó y la revisión pasó de 1 a 2. Al preguntar «¿Por dónde lo dejamos?» en un chat nuevo de solo lectura, Qwen llamó una vez a `memory_context` y contestó con el valor corregido. En el segundo proyecto, la misma pregunta produjo una consulta vacía y una respuesta que indicaba que faltaban antecedentes. Las dos consultas dejaron intactos los recuerdos.
+
+Con los presets Mínimo y Creador (Cordis), la misma pregunta obtuvo el valor corregido con una sola consulta a Memory. Mínimo recibió las descripciones de las herramientas sin la sección de instrucciones del plugin. En Estándar, Qwen explicó el límite al pedirle guardar una decisión durante `/plan`. La base siguió vacía. Tras `/plan off`, Qwen guardó la decisión en esa misma sesión. Una prueba independiente con el controlador nativo de Harness verificó el rechazo de una llamada de escritura durante la planificación.
+
+En PTC con el runtime TypeScript, la herramienta que Harness expone directamente al modelo es `run_code`. El conector reconoce esa forma de ejecución y le muestra cómo invocar Memory desde el programa. Ante la pregunta de continuidad, Qwen ejecutó `run_code`, hizo una llamada interna a `memory_context` y contestó con el valor recuperado.
 
 La integración separa los recuerdos que el broker entrega a cada conversación. El plugin confía en la carpeta y el modo de permisos que indica el host de Harness. El puente vuelve a verificar la inscripción y exige una prueba de autenticidad de un solo uso, ligada a la carpeta y al modo, antes de abrir una sesión del broker. Las concesiones terminan al cerrarse el transporte, al revocarlas o al caducar. Un reinicio del broker invalida las concesiones en memoria. Si una conversación abierta pierde la conexión, reabre el proyecto para que se emita otra conforme a la inscripción vigente.
 

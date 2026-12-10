@@ -170,13 +170,14 @@ class BrokerReleaseTests(unittest.TestCase):
         g = self.grant(rights='write')
         class FakeMCP:
             def __init__(self, *args, **kw): self.tools = {}
-            def tool(self):
+            def tool(self, **options):
                 def register(f): self.tools[f.__name__] = f; return f
                 return register
         package = types.ModuleType('mcp')
         server = types.ModuleType('mcp.server')
         fast = types.ModuleType('mcp.server.fastmcp'); fast.FastMCP = FakeMCP
-        with patch.dict(sys.modules, {'mcp': package, 'mcp.server': server, 'mcp.server.fastmcp': fast}):
+        with patch.dict(sys.modules, {'mcp': package, 'mcp.server': server, 'mcp.server.fastmcp': fast,
+                                      'mcp.types': types.SimpleNamespace(ToolAnnotations=types.SimpleNamespace)}):
             api = make_server(BrokerClient(self.data, g['token']), ConnectorPolicy.from_values('client', 'write'))
             result = api.tools['memory_remember']('private payload')
         self.assertEqual({'created', 'id', 'revision'}, set(result))

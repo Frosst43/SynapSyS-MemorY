@@ -168,6 +168,7 @@ class McpToolExposureTests(unittest.TestCase):
         fastmcp.FastMCP = FakeFastMCP
         policy = ConnectorPolicy.from_values("chat", rights)
         with patch.dict(sys.modules, {"mcp": package, "mcp.server": server,
+                                      "mcp.types": types.SimpleNamespace(ToolAnnotations=types.SimpleNamespace),
                                       "mcp.server.fastmcp": fastmcp}):
             return mcp_server.make_server(self.store, policy).tools
 

@@ -43,16 +43,27 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   const events = new Map()
   const mounts = []
   const sections = new Map()
+  const waterfalls = new Map()
   let guard
   let cleanup
   const native = {}
   function agent(id, options = {}) {
-    const state = { mode: 'workspace-write', preset: 'programador-senior' }
+    const state = { mode: 'workspace-write', preset: 'custom-builder' }
+    const services = {
+      sandboxPolicy: { resolve: () => ({ mode: state.mode }) },
+      agentPresets: {
+        presetForSession: () => state.preset,
+        serviceFor: (agent, name) => {
+          assert.equal(agent.id, id)
+          if (name === 'planMode') return state.presetPlan
+          if (name === 'ptcRuntime') return state.programRuntime
+        },
+      },
+    }
     return {
       id, state, session: { header: { cwd: join(dir, id), ...options } },
       ctx: {
-        get: service => service === 'sandboxPolicy'
-          ? { resolve: () => ({ mode: state.mode }) } : { presetForSession: () => state.preset },
+        get: service => service === 'planMode' ? state.globalPlan : services[service],
         plugin: (plugin, config) => {
           assert.equal(plugin, native)
           const systemPrompt = {
@@ -63,7 +74,10 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
             config,
             ctx: { inject: (services, register) => {
               assert.deepEqual(services, ['systemPrompt'])
-              register({ systemPrompt })
+              register({ systemPrompt, on: (event, fn) => {
+                assert.equal(event, 'system-prompt/assemble')
+                waterfalls.set(id, fn)
+              } })
             } },
             dispose() { this.closed = true },
           }
@@ -74,6 +88,10 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
     }
   }
   const a = agent('a')
+  // A chat can resume in Plan. Its underlying grant is still capped by
+  // its project and the original sandbox after it leaves planning.
+  let planState = { active: true }
+  a.state.presetPlan = { get: current => { assert.equal(current, a); return planState } }
   const b = agent('b')
   b.state.preset = 'auditor-senior'
   const general = agent('general')
@@ -105,6 +123,51 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
     return sections.get(agent.id).text({ scope, toolSet: new Map([[scope, tools]]) })
   }
   const catalog = ['memory_context', 'memory_recent', 'memory_recall', 'memory_get', 'memory_update', 'memory_remember']
+  async function programText(agent, modeSectionText, names) {
+    const tools = new Map(names.map(name => ['mcp__synapsys_memory__' + name, {}]))
+    const toolSet = new Map([[agent, tools]])
+    const section = Object.freeze({ name: 'synapsys-memory:continuidad', text: text(agent, agent, ...names) })
+    const assembly = Object.freeze({ sections: Object.freeze([section, { name: 'tools:ptc-only', text: modeSectionText }]) })
+    const result = await waterfalls.get(agent.id)(assembly, { scope: agent, toolSet }, async () => assembly)
+    return result.sections[0].text
+  }
+  a.state.programRuntime = { language: 'typescript' }
+  assert.doesNotMatch(await programText(a, '', catalog), /run_code/)
+  const tsProgram = await programText(a, 'Only run_code is callable.', catalog)
+  assert.match(tsProgram, /llamada real a la herramienta run_code/)
+  assert.match(tsProgram, /await tools\.mcp__synapsys_memory__memory_context\(\{\}\)/)
+  assert.match(tsProgram, /console\.log/)
+  a.state.programRuntime = { language: 'python' }
+  const pyProgram = await programText(a, 'Only run_code is callable.', ['memory_recent'])
+  assert.match(pyProgram, /await tools\.mcp__synapsys_memory__memory_recent/)
+  assert.match(pyProgram, /print\(/)
+  assert.doesNotMatch(pyProgram, /console\.log|memory_context/)
+  a.state.programRuntime = undefined
+  const permission = (agent, name) => guard({ agent, name })
+  const save = 'mcp__synapsys_memory__memory_remember'
+  const get = 'mcp__synapsys_memory__memory_get'
+  const context = 'mcp__synapsys_memory__memory_context'
+  function assertPlanning() {
+    for (const action of ['remember', 'update', 'forget', 'cross_query_request', 'cross_query_collect', 'future_action']) {
+      assert.match(permission(a, 'mcp__synapsys_memory__memory_' + action), /planificación/)
+    }
+    for (const action of ['context', 'get', 'recall', 'recent', 'stats', 'audit']) {
+      assert.equal(permission(a, 'mcp__synapsys_memory__memory_' + action), undefined)
+    }
+  }
+  assertPlanning()
+  assert.match(text(a, a, ...catalog), /modo de planificación/)
+  assert.doesNotMatch(text(a, a, ...catalog), /memory_remember|memory_update/)
+  planState = { active: true, pending: false }
+  assertPlanning()
+  // The host assembles the proposed next request before committing a step.
+  assert.match(text(a, a, ...catalog), /memory_remember/)
+  planState = { active: false }
+  assert.equal(permission(a, save), undefined)
+  planState = { active: false, pending: true }
+  assertPlanning()
+  assert.doesNotMatch(text(a, a, ...catalog), /memory_remember|memory_update/)
+  planState = { active: false }
   const instructions = text(a, a, ...catalog)
   assert.match(instructions, /memory_context una sola vez/)
   assert.doesNotMatch(instructions, /memory_recent/)
@@ -130,12 +193,16 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   assert.doesNotMatch(updateOnly, /expected_revision/)
   assert.doesNotMatch(text(a, a), /memory_context|memory_recent|memory_recall|memory_remember|memory_update/)
   assert.doesNotMatch(text(b, b, ...catalog), /memory_remember|memory_update/)
-  const permission = (agent, name) => guard({ agent, name })
-  const save = 'mcp__synapsys_memory__memory_remember'
-  const get = 'mcp__synapsys_memory__memory_get'
-  const context = 'mcp__synapsys_memory__memory_context'
   assert.equal(permission(b, context), undefined)
   for (const other of [general, nested, child, missing]) assert.ok(permission(other, context))
+  assert.equal(permission(a, save), undefined)
+  const request = 'mcp__synapsys_memory__memory_cross_query_request'
+  assert.equal(permission(a, request), undefined)
+  assert.equal(permission(b, request), undefined)
+  a.state.presetPlan = undefined
+  a.state.globalPlan = { get: () => { throw new Error('projection unavailable') } }
+  assertPlanning()
+  a.state.globalPlan = undefined
   assert.equal(permission(a, save), undefined)
   assert.ok(permission(b, save))
   assert.equal(permission(b, get), undefined)

@@ -31,11 +31,27 @@ function lab(t, patch) {
   const registry = path.join(profile, 'registry.json')
   if (patch != null) fs.writeFileSync(config, patch, { mode: 0o600 })
   fs.writeFileSync(registry, '{"version":1,"projects":{}}', { mode: 0o600 })
-  const run = (action, mode = 'off') => spawnSync(process.execPath, [installer, action, '--profile', profile, '--harness-app', app,
-    ...(action === 'enable' ? ['--module', plugin, '--command', process.execPath, '--registry', registry, '--general-memory', mode] : [])], { encoding: 'utf8' })
+  const run = (action, mode = 'off', ...extra) => spawnSync(process.execPath, [installer, action, '--profile', profile, '--harness-app', app,
+    ...(action === 'enable' ? ['--module', plugin, '--command', process.execPath, '--registry', registry, '--general-memory', mode] : []), ...extra], { encoding: 'utf8' })
   return { profile, config, registry, run, text: () => fs.readFileSync(config, 'utf8') }
 }
 function pass(result) { assert.equal(result.status, 0, result.stderr) }
+
+test('presets propios de solo lectura conservan los permisos anteriores y el perfil es reversible', { skip }, t => {
+  const { profile, run, text } = lab(t, prefix)
+  const guide = path.join(profile, 'AGENTS.md')
+  fs.writeFileSync(guide, 'Guía del propietario\n')
+  assert.notEqual(run('enable', 'off', '--read-only-preset', '').status, 0)
+  assert.equal(text(), prefix)
+  pass(run('enable', 'off', '--read-only-preset', 'segundo', '--read-only-preset', 'mi-revisor'))
+  const active = text()
+  assert.match(active, /readOnlyPresets:\s*\n\s*- auditor-senior\s*\n\s*- mi-revisor\s*\n\s*- segundo/)
+  pass(run('enable', 'off', '--read-only-preset', 'mi-revisor', '--read-only-preset', 'segundo', '--read-only-preset', 'mi-revisor'))
+  assert.equal(text(), active)
+  pass(run('disable'))
+  assert.equal(text(), prefix)
+  assert.equal(fs.readFileSync(guide, 'utf8'), 'Guía del propietario\n')
+})
 
 test('enable separa Engram, conserva tags y cambios de terceros; disable lo restituye', { skip }, t => {
   const { profile, config, run, text } = lab(t, prefix + engram)

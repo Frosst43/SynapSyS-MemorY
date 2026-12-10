@@ -106,12 +106,15 @@ class ProjectContextBrokerTests(unittest.TestCase):
                     patch.object(mcp_server, "_configure_logging"):
                 mcp_server.run_broker_stdio(str(self.data), token)
             server = run.call_args.args[0]
-            return {tool.name: tool for tool in asyncio.run(server.list_tools())}
+            return {tool.name: tool for tool in asyncio.run(server.list_tools())}, server.instructions
 
         token = self.token("reader", "alfa", "read")
-        tools = catalog(token)
+        tools, _ = catalog(token)
         self.assertEqual(tools["memory_context"].inputSchema.get("properties", {}), {})
-        self.assertNotIn("memory_context", catalog(self.token("writer", "alfa", "create")))
+        write_tools, _ = catalog(self.token("writer", "alfa", "create"))
+        self.assertNotIn("memory_context", write_tools)
         with patch.object(BrokerClient, "profile", return_value={"client": "old", "rights": ["read"]}):
-            old_tools = catalog(token)
+            old_tools, old_guide = catalog(token)
         self.assertEqual(set(old_tools), set(tools) - {"memory_context"})
+        self.assertNotIn("memory_context", old_guide)
+        self.assertIn("memory_recent con limit=3", old_guide)
