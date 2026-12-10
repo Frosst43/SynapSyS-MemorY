@@ -21,6 +21,7 @@ from .broker import MAX_MESSAGE, _peer_uid
 from .secureio import _sqlite_directory, canonical_path, read_private, reserve_private, strict_json_loads
 
 MAX_CONNECTIONS = 16
+MAX_HANDSHAKES = 16
 MAX_HEADER = 8192
 MAX_MCP_LINE = 2 * MAX_MESSAGE
 HANDSHAKE_SECONDS = 5
@@ -37,12 +38,14 @@ def decode_header(raw):
         raise ValueError("Invalid request")
     op = data.get("op")
     fields = {"op", "workspace", "proof"}
-    if op == "serve":
-        fields.update(("session", "read_only"))
-        if (not isinstance(data.get("session"), str)
-                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}", data["session"])
-                or type(data.get("read_only")) is not bool):
+    if op == "serve" or (op == "probe" and "session" in data):
+        fields.add("session")
+        if not isinstance(data.get("session"), str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}", data["session"]):
             raise ValueError("Invalid session")
+        if op == "serve":
+            fields.add("read_only")
+            if type(data.get("read_only")) is not bool:
+                raise ValueError("Invalid session")
     elif op != "probe":
         raise ValueError("Unsupported operation")
     path = data.get("workspace")
@@ -117,21 +120,55 @@ async def forward_output(source, target):
         await write_chunk(target, chunk)
 
 
-async def bridge_mcp(reader, writer, proc):
+def broker_socket_stamp(config):
+    info = os.stat(config["admin_socket"])
+    return info.st_dev, info.st_ino, info.st_ctime_ns
+
+
+async def broker_instance(config):
+    from .harness import admin
+    try:
+        capabilities = await asyncio.to_thread(admin, config, "capabilities")
+    except ValueError:
+        # Older brokers may support granting sessions but not this operation.
+        return None
+    return capabilities.get("instance")
+
+
+async def wait_for_broker_restart(config, stamp, instance):
+    # A broker restart invalidates its grants without closing the stdio pipes.
+    # Wait until the replacement broker responds before triggering Harness's
+    # native reconnect. Revoking a grant on the same broker stays effective.
+    while True:
+        await asyncio.sleep(1)
+        try:
+            current = broker_socket_stamp(config)
+            if current != stamp:
+                if await broker_instance(config) != instance:
+                    return
+                stamp = current
+        except (OSError, RuntimeError, ValueError):
+            continue
+
+
+async def bridge_mcp(reader, writer, proc, config, stamp, instance):
     incoming = asyncio.create_task(forward_requests(reader, proc.stdin))
     outgoing = asyncio.create_task(forward_output(proc.stdout, writer))
+    tasks = [incoming, outgoing]
+    if instance is not None:
+        tasks.append(asyncio.create_task(wait_for_broker_restart(config, stamp, instance)))
     try:
         async with asyncio.timeout(SESSION_SECONDS):
-            done, _ = await asyncio.wait((incoming, outgoing), return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in done:
                 task.result()
-            if incoming in done:
+            if done == {incoming}:
                 # Honor half-close: deliver any final MCP response on stdout.
                 await asyncio.wait_for(outgoing, IO_SECONDS)
     finally:
-        for task in (incoming, outgoing):
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(incoming, outgoing, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def start_adapter(registry, op, workspace, *extra):
@@ -143,7 +180,7 @@ async def start_adapter(registry, op, workspace, *extra):
         stderr=asyncio.subprocess.DEVNULL, cwd="/", env={"PATH": os.defpath, "LANG": "C.UTF-8"})
 
 
-async def connection(reader, writer, registry, key, nonces):
+async def connection(reader, writer, registry, key, nonces, config, streams):
     acknowledged = False
     proc = None
     try:
@@ -152,7 +189,12 @@ async def connection(reader, writer, registry, key, nonces):
         data = await read_header(reader)
         if not consume_proof(data, key, nonces):
             raise PermissionError("Invalid host proof")
-        proc = await start_adapter(registry, "probe", data["workspace"])
+        if data["op"] == "serve":
+            if len(streams) >= MAX_CONNECTIONS:
+                raise RuntimeError("Harness MCP connection limit reached")
+            streams.add(asyncio.current_task())
+        session_args = ["--session", data["session"]] if "session" in data else []
+        proc = await start_adapter(registry, "probe", data["workspace"], *session_args)
         status = await asyncio.wait_for(proc.wait(), HANDSHAKE_SECONDS)
         if status != 0 or data["op"] == "probe":
             await write_chunk(writer, bytes([status if status in (0, 3, 4) else 2]))
@@ -160,19 +202,24 @@ async def connection(reader, writer, registry, key, nonces):
         extra = ["--session", data["session"]]
         if data["read_only"]:
             extra.append("--read-only")
+        stamp = broker_socket_stamp(config)
+        instance = await broker_instance(config)
         proc = await start_adapter(registry, "serve", data["workspace"], *extra)
         await write_chunk(writer, b"\x00")
         acknowledged = True
-        await bridge_mcp(reader, writer, proc)
+        await bridge_mcp(reader, writer, proc, config, stamp, instance)
     except (OSError, ValueError, RuntimeError, sqlite3.Error, asyncio.IncompleteReadError,
             asyncio.LimitOverrunError):
         if not acknowledged:
             with suppress(OSError):
                 writer.write(b"\x02")
     finally:
-        writer.close()
-        if proc is not None:
-            await stop_process(proc)
+        try:
+            if proc is not None:
+                await stop_process(proc)
+        finally:
+            streams.discard(asyncio.current_task())
+            writer.close()
 
 
 @contextmanager
@@ -230,11 +277,14 @@ async def gateway(registry, path, host_key_file):
     if len(key) != 32 or host_key_file.samefile(config["admin_key_file"]):
         raise ValueError("Se requiere una clave de firma privada de 32 bytes independiente del broker")
     tasks = set()
+    streams = set()
     def accept(reader, writer):
-        if len(tasks) >= MAX_CONNECTIONS:
+        # A long-lived chat must not consume the short-lived slots used to
+        # classify a different workspace or reject a full MCP connection.
+        if len(tasks) - len(streams) >= MAX_HANDSHAKES:
             writer.close()
             return
-        task = asyncio.create_task(connection(reader, writer, registry, key, nonces))
+        task = asyncio.create_task(connection(reader, writer, registry, key, nonces, config, streams))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
     stop = asyncio.Event()
@@ -306,8 +356,10 @@ def client(args):
         raise PermissionError("El socket no pertenece al propietario")
     data = {"op": args.op, "workspace": args.workspace,
             "proof": os.environ.get("SYMEM_HARNESS_PROOF", "")}
+    if args.session is not None:
+        data["session"] = args.session
     if args.op == "serve":
-        data.update(session=args.session, read_only=args.read_only)
+        data["read_only"] = args.read_only
     raw = json.dumps(data, ensure_ascii=False).encode()
     if len(raw) > MAX_HEADER:
         raise ValueError("Cabecera demasiado larga")
@@ -347,8 +399,8 @@ def client_main(argv=None):
         sub = commands.add_parser(op)
         sub.add_argument("--registry", required=True, type=Path, help="Socket del puente")
         sub.add_argument("--workspace", required=True)
+        sub.add_argument("--session", default="stdio" if op == "serve" else None)
         if op == "serve":
-            sub.add_argument("--session", default="stdio")
             sub.add_argument("--read-only", action="store_true")
     try:
         return client(p.parse_args(argv))

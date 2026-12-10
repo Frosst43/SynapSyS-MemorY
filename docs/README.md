@@ -4,7 +4,7 @@ Para instalar la aplicación o abrir el panel de administración, empieza por la
 
 ## Uso y administración
 
-- [Memoria de proyecto en DeepSeek Harness](HARNESS.md) explica la vinculación a la carpeta de cada chat y la instalación en un perfil de desarrollo.
+- [Memoria de proyecto en DeepSeek Harness](HARNESS.md) explica la instalación en Linux, la vinculación de chats desde el panel y la reconexión con `/memory`.
 
 - [Chats generales y de proyecto en Hermes](HERMES_PROJECT_CHATS.md) explica cómo registrar carpetas, asignar permisos y abrir un chat.
 - [Consultas entre proyectos](CROSS_PROJECT_ONE_SHOT_QUERY.md) describe cómo solicitar, revisar y recoger una consulta autorizada una sola vez.

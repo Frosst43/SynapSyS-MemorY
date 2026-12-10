@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -17,7 +19,7 @@ import tempfile
 from .broker import admin_request
 from .broker_cli import read_admin_key_file
 from .policy import ConnectorPolicy
-from .secureio import _sqlite_directory, canonical_path, read_private, strict_json_loads
+from .secureio import _sqlite_directory, canonical_path, read_private, reserve_private, strict_json_loads
 from .store import _scope
 
 DEFAULT_REGISTRY = Path.home() / ".synapsys-memory" / "harness" / "registry.json"
@@ -87,6 +89,113 @@ def binding_for(data, workspace):
     return entry
 
 
+# The signed host sends the original cwd and session. Only the owner can
+# choose the destination of a late binding. Never trust a project from MCP.
+SESSION_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}")
+
+
+class UnavailableProject(PermissionError):
+    """The chat had a project; do not offer a general-memory backend."""
+
+
+def direct_chat_pin(registry, session, new_pin=None):
+    """Read or atomically fix a direct chat's scope, under the owner registry lock."""
+    if session is None:  # Legacy stdio callers have no durable chat identity.
+        return None
+    if not SESSION_ID.fullmatch(session):
+        raise ValueError("Identificador de chat no válido")
+    registry_tag = hashlib.sha256(os.fsencode(registry.name)).hexdigest()[:24]
+    path = registry.parent / f"harness-chat-pins-{registry_tag}.sqlite3"
+    if new_pin is None and not (path.exists() or path.is_symlink()):
+        return None
+    path = reserve_private(path)
+    if new_pin is None and path.stat().st_size == 0:
+        # A first writer could have stopped after reserving the file, before
+        # committing its table. It cannot have issued any associated grant.
+        return None
+    uri = path.as_uri() + ("?mode=rw" if new_pin is not None else "?mode=ro")
+    with closing(sqlite3.connect(uri, uri=True)) as db, db:
+        if new_pin is not None:
+            db.execute("CREATE TABLE IF NOT EXISTS direct_chats (session TEXT PRIMARY KEY, pin BLOB NOT NULL)")
+            db.execute("INSERT INTO direct_chats(session, pin) VALUES (?, ?) ON CONFLICT(session) DO NOTHING",
+                       (session, new_pin))
+        row = db.execute("SELECT pin FROM direct_chats WHERE session=?", (session,)).fetchone()
+        return row[0] if row is not None else None
+
+
+def project_for_chat(registry, data, workspace, session, *, pin_direct=False):
+    link = data.get("chats", {}).get(session)
+    if link is None:
+        entry = binding_for(data, workspace)
+        identity = None
+        if entry is not None:
+            binding = [workspace, entry["directory"], entry["space"], entry["project"]]
+            identity = hashlib.sha256(json.dumps(binding, ensure_ascii=False).encode("utf-8")).digest()
+        previous = direct_chat_pin(registry, session, identity if pin_direct else None)
+        if previous is not None and previous != identity:
+            raise UnavailableProject("El proyecto original del chat se ha retirado o ha cambiado")
+        return workspace if entry is not None else None
+    if not link["active"] or link["workspace"] != workspace:
+        raise UnavailableProject("Vinculación de chat retirada o carpeta original distinta")
+    if workspace_identity(workspace) != link["directory"]:
+        raise UnavailableProject("La carpeta original del chat ha cambiado")
+    target = link["project_workspace"]
+    entry = binding_for(data, target)
+    if entry is None or any(entry[k] != link[k] for k in ("space", "project")):
+        raise UnavailableProject("La inscripción del proyecto vinculado ha cambiado")
+    return target
+
+
+def chat_hint(session):
+    return hashlib.sha256(session.encode()).hexdigest()[:12]
+
+
+def entry_digest(entry):
+    raw = json.dumps(entry, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def manage_chat(registry, session, workspace, target=None, *, expected_entry=None):
+    """Owner-only attach or revoke. Keep the destination pinned across revocation."""
+    if not isinstance(session, str) or not SESSION_ID.fullmatch(session):
+        raise ValueError("Identificador de chat no válido")
+    with locked_registry(registry) as (path, directory):
+        data = load(path)
+        chats = data.setdefault("chats", {})
+        old = chats.get(session)
+        if old is not None and old["workspace"] != workspace:
+            raise ValueError("El identificador ya corresponde a otra carpeta original")
+        if target is None:
+            if old is None:
+                raise ValueError("El chat no tiene una vinculación individual")
+            old["active"] = False
+            save(path, directory, data)
+            client = client_id(path, old["project_workspace"])
+            prefix = "harness-" + chat_hint(session) + "-"
+            for grant in admin(data, "sessions"):
+                if grant["client"] == client and grant["session"].startswith(prefix):
+                    admin(data, "revoke", session=grant["session"])
+            return
+        if direct_chat_pin(path, session) is not None:
+            raise ValueError("El historial del chat pertenece a su proyecto original")
+        origin = Path(absolute(workspace))
+        target = absolute(target)
+        entry = binding_for(data, target)
+        if entry is None:
+            raise ValueError("Elige una carpeta ya inscrita en Memory")
+        if expected_entry is not None and entry_digest(entry) != expected_entry:
+            raise ValueError("La inscripción cambió. Vuelve a abrir el diálogo para revisar el proyecto y sus permisos.")
+        if any(origin.is_relative_to(Path(root)) for root in data["projects"]):
+            raise ValueError("La carpeta original ya pertenece a un proyecto inscrito")
+        link = {"workspace": str(origin), "directory": workspace_identity(origin),
+                "project_workspace": target, "space": entry["space"],
+                "project": entry["project"], "active": True}
+        if old is not None and dict(old, active=True) != link:
+            raise ValueError("Este chat ya se vinculó a otro proyecto o cambió su carpeta original")
+        chats[session] = link
+        save(path, directory, data)
+
+
 def client_id(path, workspace):
     data = os.fsencode(path) + b"\0" + os.fsencode(workspace)
     return "dsh-" + hashlib.sha256(data).hexdigest()[:24]
@@ -98,6 +207,10 @@ def admin(data, action, **kwargs):
 
 
 def configure(args):
+    if args.command in ("bind-chat", "unbind-chat"):
+        manage_chat(args.registry, args.session, args.workspace, getattr(args, "project_workspace", None),
+                    expected_entry=getattr(args, "expected_entry", None))
+        return 0
     with locked_registry(args.registry, create=args.command == "init") as (path, directory):
         if args.command == "init":
             if path.exists() or path.is_symlink():
@@ -114,8 +227,11 @@ def configure(args):
         if not Path(workspace).is_absolute():
             raise ValueError("Se requiere una carpeta absoluta")
         if args.command == "probe":
-            if binding_for(data, workspace):
-                return 0
+            try:
+                if project_for_chat(path, data, workspace, getattr(args, "session", None)):
+                    return 0
+            except UnavailableProject:
+                return 4
             resolved = Path(workspace).resolve(strict=True)
             if not resolved.is_dir():
                 raise ValueError("La carpeta de trabajo no es un directorio")
@@ -134,6 +250,9 @@ def configure(args):
             previous = data["projects"].get(workspace)
             if previous is not None and previous != entry:
                 raise ValueError("Retira primero la inscripción anterior para revocar sus sesiones")
+            if any(link["active"] and Path(link["workspace"]).is_relative_to(Path(workspace))
+                   for link in data.get("chats", {}).values()):
+                raise ValueError("Retira la vinculación individual del chat antes de inscribir su carpeta")
             data["projects"][workspace] = entry
             save(path, directory, data)
             return 0
@@ -141,6 +260,9 @@ def configure(args):
             # Remove first. If the broker is down, a retry still checks for
             # surviving grants and does not restore enrollment.
             if data["projects"].pop(workspace, None) is not None:
+                for link in data.get("chats", {}).values():
+                    if link["project_workspace"] == workspace:
+                        link["active"] = False
                 save(path, directory, data)
             client = client_id(path, workspace)
             for session in admin(data, "sessions"):
@@ -153,12 +275,13 @@ def configure(args):
 def serve(args):
     with locked_registry(args.registry) as (path, _):
         data = load(path)
-        entry = binding_for(data, args.workspace)
-        if not entry:
+        workspace = project_for_chat(path, data, args.workspace, args.session, pin_direct=True)
+        if workspace is None:
             raise PermissionError("Proyecto sin inscripción en SynapSyS Memory")
-        hint = hashlib.sha256(args.session.encode()).hexdigest()[:12]
+        entry = data["projects"][workspace]
+        hint = chat_hint(args.session or "stdio")
         session = "harness-" + hint + "-" + secrets.token_hex(12)
-        grant = admin(data, "grant", session=session, client=client_id(path, args.workspace),
+        grant = admin(data, "grant", session=session, client=client_id(path, workspace),
                       space=entry["space"], project=entry["project"],
                       rights="read" if args.read_only else entry["rights"], ttl_seconds=86400)
     # Only the data capability goes into the stdio process. Pipe it on an
@@ -196,7 +319,7 @@ def serve(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="synapsys-memory-harness")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("init", "register", "unregister", "probe", "serve"):
+    for name in ("init", "register", "unregister", "probe", "serve", "bind-chat", "unbind-chat"):
         cmd = commands.add_parser(name)
         cmd.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
         if name == "init":
@@ -208,9 +331,16 @@ def main(argv=None):
             cmd.add_argument("--space", required=True)
             cmd.add_argument("--project", required=True)
             cmd.add_argument("--rights", default="read")
+        if name in ("bind-chat", "unbind-chat"):
+            cmd.add_argument("--session", required=True)
+        if name == "bind-chat":
+            cmd.add_argument("--project-workspace", required=True)
+            cmd.add_argument("--expected-entry", help=argparse.SUPPRESS)
+        if name == "probe":
+            cmd.add_argument("--session")
         if name == "serve":
             cmd.add_argument("--read-only", action="store_true")
-            cmd.add_argument("--session", default="stdio")
+            cmd.add_argument("--session")
     child = commands.add_parser("_stdio", help=argparse.SUPPRESS)
     child.add_argument("socket")
     child.add_argument("token_fd", type=int)
@@ -223,7 +353,7 @@ def main(argv=None):
             run_broker_stdio(args.socket, token)
             return 0
         return serve(args) if args.command == "serve" else configure(args)
-    except (OSError, ValueError, RuntimeError, KeyError) as error:
+    except (OSError, ValueError, RuntimeError, KeyError, sqlite3.Error) as error:
         print(f"SynapSyS Memory (Harness): {error}", file=sys.stderr)
         return 2
 

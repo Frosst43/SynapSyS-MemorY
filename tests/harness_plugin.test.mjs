@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createHmac } from 'node:crypto'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -29,6 +30,38 @@ test('host bootstrap is single-use and proofs bind all fields with new nonces', 
   assert.notEqual(spawnSync(process.execPath, args, { input: example, env: {} }).status, 0)
 })
 
+test('the official bridge probe signs the immutable chat id and workspace', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'memory-dsh-proof-'))
+  t.after(() => rm(dir, {recursive: true, force: true}))
+  const command = join(dir, 'synapsys-memory-harness-client')
+  const registry = join(dir, 'bridge')
+  const workspace = join(dir, 'general')
+  const id = 'session-proof-test'
+  await writeFile(command, `#!/bin/sh
+printf '%s\\n' "$@" > "$3.args"
+printf '%s' "$SYMEM_HARNESS_PROOF" > "$3.proof"
+exit 3
+`, {mode: 0o700})
+  const moduleUrl = new URL('../src/synapsys_memory/integrations/harness/index.mjs', import.meta.url)
+  const script = `
+    import { bindSessions } from ${JSON.stringify(moduleUrl.href)}
+    const agent = {id: ${JSON.stringify(id)}, session: {header: {cwd: ${JSON.stringify(workspace)}}}}
+    const ctx = {agents: {list: () => [agent]}, tools: {guard() {}}, effect() {}, inject() {}, on() {},
+      logger: {warn: message => { throw new Error(message) }}}
+    await bindSessions(ctx, ${JSON.stringify({command, registry})}, {})
+  `
+  const key = Buffer.alloc(32, 9)
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+    input: key, env: { SYMEM_HARNESS_BOOTSTRAP: 'stdin' },
+  })
+  assert.equal(run.status, 0)
+  assert.deepEqual((await readFile(registry + '.args', 'utf8')).trimEnd().split('\n'),
+    ['probe', '--registry', registry, '--workspace', workspace, '--session', id])
+  const [stamp, nonce, mac] = (await readFile(registry + '.proof', 'utf8')).split('.')
+  assert.equal(mac, createHmac('sha256', key)
+    .update(['probe', workspace, id, '0', stamp, nonce].join('\0')).digest('hex'))
+})
+
 // Exercise the Host boundary without storing a credential or requiring a
 // running broker, model, personal Harness profile or third-party JS package.
 test('one backend per immutable root, including on resume and permission changes', async t => {
@@ -37,7 +70,8 @@ test('one backend per immutable root, including on resume and permission changes
   const command = join(dir, 'owner-helper')
   await writeFile(command, `#!/bin/sh
 [ "$1" = probe ] && [ "$2" = --registry ] && [ "$4" = --workspace ] || exit 2
-case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 0;; esac
+[ -f "$3-down" ] && exit 2
+case "$5" in */general) [ -f "$3-linked" ] && exit 0; exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 0;; esac
 `, { mode: 0o700 })
   const generalMemory = { serverName: 'engram', transport: 'stdio', command }
   const events = new Map()
@@ -46,6 +80,10 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   const waterfalls = new Map()
   let guard
   let cleanup
+  let commandDefinition
+  let statusSection
+  const warnings = []
+  let unavailable
   const native = {}
   function agent(id, options = {}) {
     const state = { mode: 'workspace-write', preset: 'custom-builder' }
@@ -81,6 +119,9 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
             } },
             dispose() { this.closed = true },
           }
+          if (config.serverName === unavailable) {
+            fiber.then = (_ok, fail) => fail(new Error('simulated private diagnostic'))
+          }
           mounts.push(fiber)
           return fiber
         },
@@ -99,6 +140,14 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   const nested = agent('nested')
   const missing = agent('missing', { cwd: undefined })
   const host = {
+    logger: { warn: message => warnings.push(message) },
+    inject: ([service], register) => {
+      if (service === 'commands') register({ commands: { register: definition => { commandDefinition = definition } } })
+      else register({ systemPrompt: {
+        getSectionOrder: () => 100,
+        section: section => { statusSection = section },
+      } })
+    },
     agents: { list: () => [a] },
     tools: {
       guard: fn => { guard = fn },
@@ -170,6 +219,9 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   planState = { active: false }
   const instructions = text(a, a, ...catalog)
   assert.match(instructions, /memory_context una sola vez/)
+  assert.match(instructions, /truncated=true.+siguiente paso.+memory_get una sola vez con el id de ese resumen/)
+  assert.doesNotMatch(text(a, a, 'memory_context'), /memory_get/)
+
   assert.doesNotMatch(instructions, /memory_recent/)
   assert.match(instructions, /tema concreto.*memory_recall/)
   assert.match(instructions, /petición explícita/)
@@ -182,9 +234,9 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   assert.match(legacy, /memory_recent una sola vez con limit=3/)
   for (const prompt of [instructions, legacy, text(b, b, ...catalog)]) {
     assert.match(prompt, /Si solo te preguntan «¿por dónde seguimos\?».+sin un tema concreto/)
-    assert.match(prompt, /siguiente mensaje debe ser una respuesta final en texto/)
+    assert.match(prompt, /responde en texto en el mismo turno/)
     assert.match(prompt, /Si no hay recuerdos, dilo/)
-    assert.match(prompt, /Para esa petición termina ahí, sin más herramientas, sin explorar archivos y sin pedir aclaraciones/)
+    assert.match(prompt, /Para esa petición termina ahí, sin explorar archivos ni pedir aclaraciones/)
   }
   assert.doesNotMatch(legacy, /memory_context|memory_update/)
   assert.match(legacy, /actualización no está disponible/)
@@ -216,8 +268,55 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   assert.doesNotMatch(text(a, a, ...catalog), /memory_remember|memory_update/)
   b.state.preset = 'programador-senior'
   assert.ok(permission(b, save), 'a read-only connector cannot be upgraded in place')
-  await assert.rejects(created(agent('invalid')), /registro/)
+  const cmd = (agent, rawInput = '') => commandDefinition.handler({ agent, rawInput, signal: new AbortController().signal })
+  assert.equal(commandDefinition.name, 'memory')
+  assert.equal(commandDefinition.recordInput, false)
+  const invalid = agent('invalid')
+  await created(invalid)
   assert.equal(mounts.length, 3, 'a broken registry must not redirect a chat to Engram')
+  assert.equal(permission(invalid, 'read_file'), undefined, 'ordinary chat tools still work')
+  assert.ok(permission(invalid, get))
+  assert.ok(permission(invalid, 'mcp__engram__mem_save'))
+  assert.match(warnings.at(-1), /registro/)
+  assert.match(statusSection.text({ scope: invalid }), /registro.*reintentar con \/memory/)
+
+  const generalStatus = await cmd(general)
+  assert.match(generalStatus.text, /Chat general con Engram/)
+  assert.deepEqual(JSON.parse(generalStatus.text.split('\n')[1]), {session: general.id, workspace: general.session.header.cwd})
+  assert.equal(mounts.length, 3, 'inspecting a healthy chat keeps its transport')
+  assert.equal((await cmd(general, ' project-a')).kind, 'error')
+  general.status = 'running'
+  assert.equal((await cmd(general)).kind, 'error')
+  general.status = 'idle'
+  assert.equal((await cmd(child)).kind, 'error')
+  assert.match((await cmd(nested)).text, /proyecto anterior se ha retirado/)
+
+  await writeFile(join(dir, 'registry-down'), '')
+  assert.match((await cmd(general)).text, /registro/)
+  assert.ok(generalMount.closed)
+  assert.ok(permission(general, 'mcp__engram__mem_search'))
+  const offline = agent('offline')
+  await created(offline)
+  assert.ok(permission(offline, get))
+  await rm(join(dir, 'registry-down'))
+  await writeFile(join(dir, 'registry-linked'), '')
+  unavailable = 'synapsys_memory'
+  assert.equal((await cmd(offline)).kind, 'error')
+  assert.ok(permission(offline, get))
+  assert.ok(mounts.at(-1).closed)
+  assert.doesNotMatch(warnings.at(-1), /private diagnostic/)
+  unavailable = undefined
+  assert.match((await cmd(offline)).text, /SynapSyS Memory vinculada/)
+  assert.equal(permission(offline, get), undefined)
+  assert.equal(statusSection.text({ scope: offline }), '')
+  const linked = await cmd(general)
+  assert.match(linked.text, /SynapSyS Memory vinculada/)
+  assert.equal(permission(general, get), undefined)
+  assert.ok(permission(general, 'mcp__engram__mem_search'))
+  await rm(join(dir, 'registry-linked'))
+  assert.match((await cmd(general)).text, /vinculación anterior/)
+  assert.ok(permission(general, get))
+  assert.ok(permission(general, 'mcp__engram__mem_search'))
   events.get('agent/disposed')({ agent: a })
   assert.ok(permission(a, get))
   assert.equal(text(a, a, ...catalog), '')

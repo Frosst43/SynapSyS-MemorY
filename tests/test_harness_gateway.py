@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 import hmac
 import importlib.util
 import json
@@ -51,8 +51,7 @@ class GatewayTests(unittest.TestCase):
         key_file.touch(mode=0o600)
         key_file.write_text(self.key)
         self.admin_socket = owner / "admin.sock"
-        self.enterContext(BrokerDaemon(owner / "memory.db", owner / "data.sock",
-                                      self.admin_socket, admin_key=self.key))
+        self.broker = self.start_broker()
         harness.main(["init", "--registry", str(self.registry), "--admin-socket", str(self.admin_socket),
                       "--admin-key-file", str(key_file), "--socket", str(owner / "data.sock")])
         self.configure("register", "--space", "lab", "--project", "alpha", "--rights", "read,write")
@@ -63,9 +62,16 @@ class GatewayTests(unittest.TestCase):
         self.start()
         self.addCleanup(self.stop)
 
+    def start_broker(self):
+        owner = self.registry.parent
+        return self.enterContext(BrokerDaemon(owner / "memory.db", owner / "data.sock",
+                                              self.admin_socket, admin_key=self.key))
+
     def start(self):
         self.proc = subprocess.Popen(
-            [self.python, "-I", "-m", "synapsys_memory.harness_gateway", "--registry",
+            [self.python, "-I", "-c",
+             "from synapsys_memory import harness_gateway as g; "
+             "g.MAX_CONNECTIONS = 1; raise SystemExit(g.gateway_main())", "--registry",
              str(self.registry), "--socket", str(self.bridge), "--host-key-file", str(self.signing_file)],
             env={"PATH": os.defpath, "LANG": "C.UTF-8"})
         deadline = time.monotonic() + 5
@@ -132,7 +138,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_capacity_denies_new_proofs_until_a_spent_nonce_expires(self):
         state = self.registry.parent / "harness-used-proofs.sqlite3"
-        with sqlite3.connect(state) as nonce_db:
+        with closing(sqlite3.connect(state)) as nonce_db, nonce_db:
             nonce_db.executemany("INSERT INTO used_nonces VALUES (?, ?)",
                                  ((n.to_bytes(16, "big"), int(time.time()) + 45)
                                   for n in range(harness_gateway.MAX_NONCES)))
@@ -154,6 +160,41 @@ class GatewayTests(unittest.TestCase):
             with self.subTest(data=data):
                 data["proof"] = self.proof("probe", self.workspace)
                 self.assertEqual(self.wire_status(data), b"\x02")
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
+    def test_open_project_leaves_room_for_probes_and_recovers_after_broker_restart(self):
+        def established():
+            sock = self.enterContext(socket.socket(socket.AF_UNIX))
+            sock.settimeout(8)
+            sock.connect(str(self.bridge))
+            raw = json.dumps({"op": "serve", "workspace": str(self.workspace), "session": "chat",
+                              "read_only": True, "proof": self.proof("serve", self.workspace, "chat", True)}).encode()
+            sock.sendall(len(raw).to_bytes(2, "big") + raw)
+            self.assertEqual(sock.recv(1), b"\x00")
+            pipe = self.enterContext(sock.makefile("rb"))
+            sock.sendall(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                                     "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                                                "clientInfo": {"name": "regression", "version": "1"}}}).encode() + b"\n")
+            self.assertIn("serverInfo", json.loads(pipe.readline())["result"])
+            return pipe
+
+        previous = established()
+        other_workspace = self.workspace.with_name("General")
+        other_workspace.mkdir()
+        self.assertEqual(self.probe(other_workspace), 3)
+        busy = {"op": "serve", "workspace": str(self.workspace), "session": "second", "read_only": False,
+                "proof": self.proof("serve", self.workspace, "second")}
+        self.assertEqual(self.wire_status(busy), b"\x02")
+        before, = admin_request(self.admin_socket, self.key, "sessions")
+        self.broker.stop()
+        self.start_broker()
+        # EOF is what triggers the native MCP client's reconnect. No tool
+        # request or write needs to be replayed to detect the stale grant.
+        self.assertEqual(previous.readline(), b"")
+        established()
+        after, = admin_request(self.admin_socket, self.key, "sessions")
+        self.assertNotEqual(before["session"], after["session"])
+        self.assertEqual((after["project"], after["rights"]), ("alpha", ["read"]))
 
     @unittest.skipUnless(importlib.util.find_spec("mcp"), "optional MCP SDK")
     def test_real_mcp_catalog_close_and_unregister(self):

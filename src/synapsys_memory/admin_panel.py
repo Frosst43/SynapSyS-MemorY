@@ -177,11 +177,12 @@ class AdminPanel(QMainWindow):
     dispatch = Signal(int, str, object)
     shutdown = Signal()
 
-    def __init__(self, client_factory=PanelClient.default, *, allow_service_start=False, poll_ms=6000):
+    def __init__(self, client_factory=PanelClient.default, *, allow_service_start=False, poll_ms=6000, harness_registry=None):
         super().__init__()
         self.setWindowTitle('SynapSyS-MemorY · Administración')
         self.resize(990, 650)
         self.allow_start = allow_service_start
+        self.harness_registry = harness_registry
         self.mode = 'loading'
         self._counter = 0
         self._latest = {}
@@ -227,6 +228,8 @@ class AdminPanel(QMainWindow):
         top.addWidget(self.mode_label)
         self.start_button = _button('Iniciar Memory', 'startMemory', self._start_service)
         top.addWidget(self.start_button)
+        if self.harness_registry is not None:
+            top.addWidget(_button('Vincular chat de Harness…', 'bindHarnessChat', self._bind_harness_chat))
         top.addWidget(_button('Guía de Hermes…', 'hermesGuide', self._hermes_guide))
         top.addWidget(_button('Actualizar', 'refreshPanel', self._refresh))
         outer.addLayout(top)
@@ -554,6 +557,10 @@ class AdminPanel(QMainWindow):
                 args['review_digest'] = row['review_digest']
             self._send(op, **args)
 
+    def _bind_harness_chat(self):
+        from .harness_dialog import HarnessChatDialog
+        HarnessChatDialog(self.harness_registry, self).exec()
+
     def _hermes_guide(self):
         from .hermes_guide_dialog import HermesGuideDialog
         HermesGuideDialog(self).exec()
@@ -599,6 +606,7 @@ def main(argv=None):
     parser.add_argument('--db', type=Path)
     parser.add_argument('--admin-socket', type=Path)
     parser.add_argument('--admin-key-file', type=Path)
+    parser.add_argument('--harness-registry', type=Path, help='Registro privado de proyectos de este perfil de Harness')
     args = parser.parse_args(argv)
     paths = (args.db, args.admin_socket, args.admin_key_file)
     if any(paths) and not all(paths):
@@ -618,7 +626,9 @@ def main(argv=None):
     local_defaults = (not any(paths) and Path.home() == Path(pwd.getpwuid(uid).pw_dir)
                       and Path(os.environ.get('XDG_RUNTIME_DIR', runtime)) == runtime
                       and Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) == Path.home() / '.config')
-    panel = AdminPanel(factory, allow_service_start=local_defaults)
+    from .harness import DEFAULT_REGISTRY
+    registry = args.harness_registry or (DEFAULT_REGISTRY if not any(paths) and DEFAULT_REGISTRY.is_file() else None)
+    panel = AdminPanel(factory, allow_service_start=local_defaults, harness_registry=registry)
     panel.show()
     return application.exec()
 

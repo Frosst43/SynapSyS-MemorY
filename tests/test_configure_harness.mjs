@@ -24,16 +24,18 @@ const engram = `- insert:
     - id: independent
       name: unrelated
 `
-function lab(t, patch) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-harness-profile-'))
-  t.after(() => fs.rmSync(profile, { recursive: true, force: true }))
+function lab(t, patch, named = false) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-harness-profile-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const profile = named ? path.join(home, 'profiles', 'web') : home
+  if (named) fs.mkdirSync(profile, { recursive: true, mode: 0o700 })
   const config = path.join(profile, 'cordis.patch.yml')
   const registry = path.join(profile, 'registry.json')
   if (patch != null) fs.writeFileSync(config, patch, { mode: 0o600 })
   fs.writeFileSync(registry, '{"version":1,"projects":{}}', { mode: 0o600 })
   const run = (action, mode = 'off', ...extra) => spawnSync(process.execPath, [installer, action, '--profile', profile, '--harness-app', app,
     ...(action === 'enable' ? ['--module', plugin, '--command', process.execPath, '--registry', registry, '--general-memory', mode] : []), ...extra], { encoding: 'utf8' })
-  return { profile, config, registry, run, text: () => fs.readFileSync(config, 'utf8') }
+  return { home, profile, config, registry, run, text: () => fs.readFileSync(config, 'utf8') }
 }
 function pass(result) { assert.equal(result.status, 0, result.stderr) }
 
@@ -81,6 +83,22 @@ test('la coexistencia de Engram global y los cambios manuales de la fila se señ
   pass(run('enable')); const changed = text().replace('id: synapsys-memory-harness', 'id: manually-renamed')
   fs.writeFileSync(config, changed); assert.equal(run('disable').status, 1); assert.equal(text(), changed)
 })
+test('el proveedor común de DSH_HOME se detecta antes de modificar el perfil web', { skip }, t => {
+  const { home, profile, run, text } = lab(t, prefix, true)
+  const shared = path.join(home, 'cordis.patch.yml')
+  fs.writeFileSync(shared, engram, { mode: 0o600 })
+  const result = run('enable')
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /DSH_HOME\/cordis\.patch\.yml/)
+  assert.equal(text(), prefix)
+  assert.equal(fs.readFileSync(shared, 'utf8'), engram)
+  assert.ok(!fs.existsSync(path.join(profile, '.synapsys-memory-harness.rollback.json')))
+  fs.writeFileSync(shared, prefix)
+  pass(run('enable'))
+  fs.writeFileSync(shared, engram)
+  pass(run('disable'))
+  assert.equal(text(), prefix)
+})
 test('la detección de Engram rechaza alias opacos y el modo general conserva condiciones del propietario', { skip }, t => {
   const alias = '- insert:\n    - &plug { id: memory-engram, name: other }\n    - *plug\n'
   const ambiguous = lab(t, alias); assert.equal(ambiguous.run('enable').status, 1); assert.equal(ambiguous.text(), alias)
@@ -88,9 +106,20 @@ test('la detección de Engram rechaza alias opacos y el modo general conserva co
   const guarded = lab(t, conditional); assert.equal(guarded.run('enable', 'engram').status, 1); assert.equal(guarded.text(), conditional)
 })
 test('el piloto acepta el socket Unix del puente del propietario como registro', { skip }, async t => {
-  const { registry, run } = lab(t, prefix)
+  const { profile, registry, run, text } = lab(t, prefix)
+  const client = path.join(profile, 'synapsys-memory-harness-client')
+  const direct = path.join(profile, 'synapsys-memory-harness')
+  for (const helper of [client, direct]) fs.symlinkSync(process.execPath, helper)
+  const enable = helper => run('enable', 'off', '--command', helper)
+  assert.match(enable(client).stderr, /socket Unix/)
+  assert.equal(text(), prefix)
   fs.unlinkSync(registry)
   const server = net.createServer()
   await new Promise((resolve, reject) => server.once('error', reject).listen(registry, resolve))
-  try { pass(run('enable')); pass(run('disable')) } finally { await new Promise(resolve => server.close(resolve)) }
+  try {
+    assert.match(enable(direct).stderr, /archivo de registro/)
+    assert.equal(text(), prefix)
+    pass(enable(client))
+    pass(run('disable'))
+  } finally { await new Promise(resolve => server.close(resolve)) }
 })

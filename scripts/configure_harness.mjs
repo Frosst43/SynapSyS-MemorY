@@ -183,8 +183,22 @@ function main() {
     fs.accessSync(opts.command, fs.constants.X_OK)
     const registry = fs.lstatSync(opts.registry)
     if (!registry.isFile() && !registry.isSocket()) fail('Se necesita el registro del propietario o el socket Unix de su puente.')
+    if (path.basename(opts.command) === 'synapsys-memory-harness-client' && !registry.isSocket()) {
+      fail('--registry debe apuntar al socket Unix de synapsys-memory-harness-gateway al usar synapsys-memory-harness-client.')
+    }
+    if (path.basename(opts.command) === 'synapsys-memory-harness' && !registry.isFile()) {
+      fail('--registry debe apuntar al archivo de registro del propietario al usar synapsys-memory-harness.')
+    }
     const baseline = entries(yaml, parse(yaml, readOwned(path.join(profile, 'cordis.yml'))))
     if (baseline.memory.length || baseline.engram.length) fail('El perfil base ya contiene un proveedor de memoria. Retírelo de cordis.yml antes de activar la integración por proyecto.')
+    // Harness applies the shared home patch after the named profile's patch.
+    // Removing Engram in just this profile cannot override that shared layer.
+    const profiles = path.dirname(profile)
+    if (path.basename(profiles) === 'profiles') {
+      const globalPatch = path.join(path.dirname(profiles), 'cordis.patch.yml')
+      const shared = entries(yaml, parse(yaml, readOwned(globalPatch)))
+      if (shared.memory.length || shared.engram.length) fail('DSH_HOME/cordis.patch.yml contiene una entrada de memoria compartida. Utiliza un DSH_HOME independiente o gestiona esa entrada en el perfil elegido.')
+    }
     if (rec) {
       const state = parseReceipt(rec); const known = entries(yaml, patch)
       if (JSON.stringify(opts) === JSON.stringify(state.options) && known.memory.length === 1 && !known.engram.length && src.includes(state.change.added)) {

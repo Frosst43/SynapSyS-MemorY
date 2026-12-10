@@ -1,4 +1,4 @@
-# Notas de la rama rc8-audit-hardening (candidata 1.0.0rc8)
+# Notas de la candidata 1.0.0rc8
 
 Materiales de revisión para el propietario. Base: `v1.0.0rc7`
 (`fbc6413`). Entradas: informes ejecutivo y técnico de la auditoría
@@ -6,9 +6,16 @@ Materiales de revisión para el propietario. Base: `v1.0.0rc7`
 hallazgos H-1…H-9), contrastados contra el código y la evidencia
 original antes de tocar nada.
 
-La publicación en GitHub y la actualización de la instalación del
-propietario quedan aplazadas hasta terminar la revisión, por decisión
-expresa del propietario.
+Esta candidata incluye las mejoras del broker descritas en esta página y
+la integración con DeepSeek Harness para Linux. La versión estable sigue
+pendiente de la aceptación de uso diario. [Rueda e instalador de rc8](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc8)
+
+## Conversaciones en DeepSeek Harness
+
+- Puedes empezar un chat general, vincularlo a un proyecto inscrito desde el panel y seguir en la misma conversación. `/memory` muestra el estado y permite reconectar después de recuperar el servicio.
+- En un chat nuevo del mismo proyecto, Qwen puede recuperar el último resumen, las tareas y las decisiones. La búsqueda local muestra el texto cercano a la coincidencia en los recuerdos largos.
+- Los permisos del proyecto y del modo siguen aplicándose al invocar cada herramienta. En planificación y en chats de solo lectura, Memory permite consultar el trabajo guardado.
+- La rueda con el extra `mcp` incorpora el cliente, el puente y el configurador. El instalador de escritorio permite gestionar las vinculaciones del propietario. [Guía de instalación y uso con Harness](HARNESS.md)
 
 ## Qué se corrigió
 
@@ -112,9 +119,7 @@ expresa del propietario.
   `PERSISTENCE_PILOT.md` (comando `denials`), `docs/README.md` (índice)
   y nuevo `docs/VERIFICACION_AISLAMIENTO.md` (matriz de aislamiento de
   recuerdos y archivos por cliente, verificado vs pendiente).
-- El `README.md` de la raíz y los assets de release NO se tocan: sus
-  enlaces apuntan a la release rc7 publicada y se actualizarán en el
-  paso de publicación, aplazado por decisión del propietario.
+- El README enlaza la rueda, el instalador y el código fuente de la candidata.
 
 ## Qué se verificó (comprobaciones dirigidas)
 
@@ -174,5 +179,3 @@ reejecución con rc8 queda pendiente de la decisión del propietario.
 4. Pestaña Qt del rastro de denegaciones en el panel (capa de datos
    lista y probada; PySide6 no instalable en auditoría).
 5. Gitleaks del historial completo (clon shallow).
-6. Publicación (tag, release, assets, README) y actualización de la
-   instalación del propietario — aplazadas hasta la revisión.
