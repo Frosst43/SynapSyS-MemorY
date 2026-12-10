@@ -8,12 +8,12 @@ Puedes abrir un chat nuevo en la misma carpeta y escribir lo que necesitas. Al a
 
 | Si le pides a Qwen… | Qué debería hacer |
 | --- | --- |
-| «¿Por dónde seguimos?» | Consultar `memory_context` una vez. Recibe una selección breve del proyecto con el último resumen, tareas y decisiones guardadas, o recuerdos recientes si solo hay hechos. Cada extracto lleva su identificador y revisión. Si faltan antecedentes, debe decirlo. En conectores anteriores utiliza `memory_recent(limit=3)`. |
+| «¿Por dónde seguimos?» | Consultar `memory_context` una vez y responder directamente en el chat con lo que consta. Si solo hay una decisión, basta con recordarla. Si no hay recuerdos, debe decirlo en ese mismo turno. En conectores anteriores utiliza `memory_recent(limit=3)`. |
 | «¿Por qué elegimos SQLite?» | Buscar ese tema con `memory_recall`. Si el extracto resulta insuficiente, abrir el recuerdo pertinente con `memory_get`. |
 | «Recuerda que la siguiente tarea es revisar el instalador» | Guardar una tarea con `memory_remember` si la sesión permite crear recuerdos. La confirmación debe corresponder al resultado de la herramienta. |
 | «Corrige esa tarea. El instalador que falta revisar es el de Windows» | Leer el texto completo, conservar el identificador y pasar la revisión leída a `memory_update` como `expected_revision`. Si hay varias tareas posibles o alguien cambió la tarea entretanto, aclararlo contigo. Si falta permiso para actualizar, indicarlo y dejar intacto el recuerdo. |
 
-El resumen de reanudación refleja lo que se guardó en Memory. Puede estar incompleto o desactualizado. Qwen debe distinguir las tareas anotadas del trabajo cuya ejecución pueda verificar. El plugin no guarda automáticamente conversaciones ni crea recuerdos para sustituir una actualización denegada.
+La reanudación breve se basa en lo guardado en Memory. El contexto presenta extractos del último resumen, tareas y decisiones, o recuerdos recientes si faltan esas categorías. Cada extracto incluye su identificador y revisión. Si además pides «comprueba en el repositorio si esa tarea está terminada», Qwen puede inspeccionar los archivos que permitan los permisos del chat. El plugin no guarda automáticamente conversaciones ni crea recuerdos para sustituir una actualización denegada.
 
 Con un broker anterior, `memory_recent` devuelve hasta tres registros completos en esa consulta de reanudación. Una corrección conserva el título leyéndolo antes de enviar la revisión esperada. Si el conector solo tiene permiso de actualización, ese broker necesita un título explícito. La versión actual conserva el título dentro de la propia operación de actualización.
 
@@ -59,6 +59,8 @@ Selecciona la carpeta inscrita al crear el chat. La opción `off` deja las conve
 Para retirar una carpeta, ejecuta `synapsys-memory-harness unregister --registry "$REGISTRY" --workspace "$WORKSPACE"` desde el entorno propietario. La operación cancela las concesiones vivas del proyecto emitidas por este registro. Si el broker estaba caído, repite la retirada al recuperarlo. Para quitar la integración del perfil utiliza `"$HARNESS_NODE" "$CONFIGURE" disable --profile "$PROFILE" --harness-app "$HARNESS_APP"`. El contenido almacenado y los demás perfiles se conservan.
 
 ## Alcance comprobado
+
+En la prueba de continuidad con Qwen4 local se crearon dos proyectos vacíos. En el primero, Qwen guardó una decisión y luego corrigió su valor en el mismo recuerdo. El título se conservó y la revisión pasó de 1 a 2. Al preguntar «¿Por dónde lo dejamos?» en un chat nuevo de solo lectura, Qwen llamó una vez a `memory_context` y contestó con el valor corregido. En el segundo proyecto, la misma pregunta produjo una consulta vacía y una respuesta que indicaba que faltaban antecedentes. Las dos consultas dejaron intactos los recuerdos.
 
 La integración separa los recuerdos que el broker entrega a cada conversación. El plugin confía en la carpeta y el modo de permisos que indica el host de Harness. El puente vuelve a verificar la inscripción y exige una prueba de autenticidad de un solo uso, ligada a la carpeta y al modo, antes de abrir una sesión del broker. Las concesiones terminan al cerrarse el transporte, al revocarlas o al caducar. Un reinicio del broker invalida las concesiones en memoria. Si una conversación abierta pierde la conexión, reabre el proyecto para que se emita otra conforme a la inscripción vigente.
 

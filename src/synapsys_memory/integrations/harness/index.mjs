@@ -29,10 +29,19 @@ function isReadOnly(agent, config) {
 // project data or calls a tool, including when a chat first opens.
 function continuityGuidance(has, readOnly) {
   const guidance = ['SynapSyS Memory está vinculada al proyecto de esta conversación.']
+  let resumeTool
   if (has('memory_context')) {
-    guidance.push('Si te piden retomar el trabajo sin indicar un tema, consulta memory_context una sola vez. Basa la respuesta en los extractos devueltos en items. Si faltan antecedentes, dilo.')
+    resumeTool = 'memory_context una sola vez'
   } else if (has('memory_recent')) {
-    guidance.push('Si te piden retomar el trabajo sin indicar un tema, consulta memory_recent una sola vez con limit=3. Si faltan antecedentes, dilo.')
+    resumeTool = 'memory_recent una sola vez con limit=3'
+  }
+  if (resumeTool) {
+    guidance.push(
+      `Si solo te preguntan «¿por dónde seguimos?» o te piden retomar el proyecto sin un tema concreto, consulta ${resumeTool}.`,
+      'Tu siguiente mensaje debe ser una respuesta final en texto en ese mismo turno. Resume lo relevante y, si figura, el siguiente paso.',
+      'Si solo hay una decisión, basta con decirla. Si no hay recuerdos, dilo.',
+      'Para esa petición termina ahí, sin más herramientas, sin explorar archivos y sin pedir aclaraciones.',
+    )
   }
   if (has('memory_recall')) guidance.push('Para una pregunta sobre un tema concreto, búscalo con memory_recall.')
   const canReadRecord = has('memory_get')

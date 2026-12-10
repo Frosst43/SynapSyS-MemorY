@@ -117,6 +117,12 @@ case "$5" in */general) exit 3;; */nested) exit 4;; */invalid) exit 2;; *) exit 
   assert.equal(text(a, general, ...catalog), '')
   const legacy = text(a, a, 'memory_recent', 'memory_recall', 'memory_remember')
   assert.match(legacy, /memory_recent una sola vez con limit=3/)
+  for (const prompt of [instructions, legacy, text(b, b, ...catalog)]) {
+    assert.match(prompt, /Si solo te preguntan «¿por dónde seguimos\?».+sin un tema concreto/)
+    assert.match(prompt, /siguiente mensaje debe ser una respuesta final en texto/)
+    assert.match(prompt, /Si no hay recuerdos, dilo/)
+    assert.match(prompt, /Para esa petición termina ahí, sin más herramientas, sin explorar archivos y sin pedir aclaraciones/)
+  }
   assert.doesNotMatch(legacy, /memory_context|memory_update/)
   assert.match(legacy, /actualización no está disponible/)
   const updateOnly = text(a, a, 'memory_update')
