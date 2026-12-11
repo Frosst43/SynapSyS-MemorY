@@ -7,10 +7,13 @@ máximo una entrega; el presupuesto es único para el conjunto; la escritura
 sigue vinculada al proyecto de origen. Fixture temporal con datos sintéticos.
 """
 from concurrent.futures import ThreadPoolExecutor
+import asyncio
 import importlib.util
 import json
+import os
 import secrets
 import socket
+import sys
 import tempfile
 import threading
 import time
@@ -299,6 +302,56 @@ class MultiCrossQueryTests(unittest.TestCase):
         write_only = fake_mcp(self.b, "write")
         self.assertNotIn("memory_cross_query_request_multi", write_only.tools)
         self.assertNotIn("memory_cross_query_collect", write_only.tools)
+
+    @unittest.skipUnless(MCP_AVAILABLE, "MCP extra no instalado")
+    def test_real_mcp_stdio_multi_roundtrip(self):
+        """El subprocess MCP real (no el doble) recorre toda la ruta multi."""
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        self.seed(A, BODY_A)
+        env = {"PATH": os.defpath, "LANG": "C.UTF-8",
+               "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src"),
+               "PYTHONDONTWRITEBYTECODE": "1",
+               "SYMEM_BROKER_SOCKET": str(self.data),
+               "SYMEM_SESSION_TOKEN": self.b_token,
+               "SYMEM_ALLOW_LEGACY_DIRECT": "0"}
+        params = StdioServerParameters(command=sys.executable,
+                                       args=["-m", "synapsys_memory.mcp_server"], env=env)
+
+        async def run():
+            async with stdio_client(params) as (reader, writer):
+                async with ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    tools = {t.name for t in (await session.list_tools()).tools}
+                    self.assertIn("memory_cross_query_request_multi", tools)
+                    self.assertIn("memory_cross_query_collect", tools)
+                    self.assertFalse(any("approve" in t or "admin" in t for t in tools))
+                    req = await session.call_tool("memory_cross_query_request_multi", {
+                        "query": QUERY, "limit": 2, "max_bytes": 2048})
+                    self.assertFalse(req.isError, str(req))
+                    pending = req.structuredContent or json.loads(req.content[0].text)
+                    rid = pending["request_id"]
+                    self.assertEqual("pending", pending["state"])
+                    denied = await session.call_tool("memory_cross_query_collect",
+                                                     {"request_id": rid})
+                    self.assertTrue(denied.isError)
+                    # El propietario aprueba el conjunto exacto desde el socket admin.
+                    review = self.show(rid)
+                    self.admin("cross_query_approve", request_id=rid,
+                               review_digest=review["review_digest"],
+                               destinations=[A], show_origin_labels=True)
+                    result = await session.call_tool("memory_cross_query_collect",
+                                                     {"request_id": rid})
+                    self.assertFalse(result.isError, str(result))
+                    self.assertIsNone(result.structuredContent)
+                    extracts = json.loads(result.content[0].text)["extracts"]
+                    self.assertEqual([{"project": A, "text": BODY_A}], extracts)
+                    second = await session.call_tool("memory_cross_query_collect",
+                                                     {"request_id": rid})
+                    self.assertTrue(second.isError)
+
+        asyncio.run(asyncio.wait_for(run(), timeout=30))
 
     # ---------------------------------------------------------- modo registered
 
