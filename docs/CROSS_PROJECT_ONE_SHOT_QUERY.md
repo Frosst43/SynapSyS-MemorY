@@ -346,6 +346,16 @@ prueba recepcion del cliente: el envio puede fallar. No se introduce una
 tabla de auditoria de contenidos ni se persiste la cola. No se promete
 borrado forense de RAM, swap, dumps ni logs externos del cliente.
 
+ El rastro de denegaciones del broker (`denials`) cubre la superficie de
+ datos: una denegación de autorización deja `cross_query_denied` y un
+ rechazo de validación (cola llena, consulta/sugerencias o identificadores no
+ válidos, en `single` y `multi`) deja `cross_query_invalid`. Ambos solo
+ llevan identificadores ya validados por el propietario y el nombre de la
+ acción, nunca la consulta, los destinos libres, los digests ni los cuerpos.
+ Los rechazos de validación del **canal admin** (propietario autenticado con
+ clave y UID) quedan fuera del anillo por diseño: ese rastro es el registro de
+ denegaciones del *cliente*, no del administrador.
+
 **Frontera de confianza:** igual UID no es aislamiento OS fuerte. Mantener
 la base SQLite, el socket y la clave admin, la politica y su directorio,
 las credenciales de los otros chats y la terminal del propietario fuera

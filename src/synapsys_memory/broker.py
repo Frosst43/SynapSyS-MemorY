@@ -681,7 +681,16 @@ class BrokerDaemon:
                 raise PermissionError("Permiso no concedido")
             if action in ("cross_query_request", "cross_query_request_multi",
                           "cross_query_collect"):
+                # MQ-01: los rechazos de validación de la superficie de datos
+                # (consulta multi y simple) dejan un rastro con motivo fijo. El
+                # rastro solo recibe identificadores ya validados por el
+                # propietario y el nombre de la acción; nunca el texto del
+                # cliente, la consulta, los digests ni los cuerpos. Los
+                # rechazos de validación del canal admin (propietario
+                # autenticado) quedan fuera del anillo por diseño: este rastro
+                # es el de denegaciones del cliente, no del administrador.
                 if set(msg) != {"token", "action", "args"}:
+                    self._denials.record("cross_query_invalid", action=action, **scope)
                     raise ValueError("Invalid cross-query fields")
                 try:
                     if action == "cross_query_request":
@@ -698,6 +707,11 @@ class BrokerDaemon:
                     )
                 except PermissionError:
                     self._denials.record("cross_query_denied", action=action, **scope)
+                    raise
+                except ValueError:
+                    # Cola llena, consulta/sugerencias o identificadores no
+                    # válidos: motivo fijo, sin el texto del cliente.
+                    self._denials.record("cross_query_invalid", action=action, **scope)
                     raise
             key = (grant["space"], grant["project"], grant["client"])
             store = self._stores.get(key)

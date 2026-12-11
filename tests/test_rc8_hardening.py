@@ -320,6 +320,37 @@ class BrokerDenialTrailTests(unittest.TestCase):
         self.assertNotIn("other-private-project", str(event))
         self.assertNotIn("private-query", str(event))
 
+    def test_cross_query_validation_rejections_recorded_without_free_text(self):
+        # MQ-01: los rechazos de validación del canal de datos (simple y multi)
+        # dejan un motivo fijo; ni la consulta, ni el destino, ni el token entran.
+        issued = self.grant("mq01", "read")
+        client = BrokerClient(self.sock, issued["token"])
+        canary = "consulta-canario-no-debe-registrarse"
+        with self.assertRaises(ValueError):  # consulta demasiado larga
+            client.cross_query_request("otro-proyecto", canary + "z" * 600)
+        with self.assertRaises(ValueError):  # límite fuera de rango
+            client.cross_query_request_multi(canary, limit=999)
+        trail = self.denials()
+        invalid = [e for e in trail["entries"] if e["reason"] == "cross_query_invalid"]
+        self.assertEqual(2, len(invalid))
+        self.assertEqual({"cross_query_request", "cross_query_request_multi"},
+                         {e["action"] for e in invalid})
+        dump = json.dumps(trail, ensure_ascii=False)
+        self.assertNotIn(canary, dump)
+        self.assertNotIn("otro-proyecto", dump)
+        self.assertNotIn(issued["token"], dump)
+
+    def test_cross_query_denied_still_covers_multi(self):
+        # MQ-01: la denegación de autorización sigue cubriendo la superficie multi.
+        issued = self.grant("mq01b", "read")
+        client = BrokerClient(self.sock, issued["token"])
+        with self.assertRaises(PermissionError):  # política registered sin pares
+            client.cross_query_request_multi("consulta valida")
+        event = next(e for e in self.denials()["entries"]
+                     if e["reason"] == "cross_query_denied")
+        self.assertEqual("cross_query_request_multi", event["action"])
+        self.assertNotIn("consulta valida", json.dumps(event, ensure_ascii=False))
+
     def test_denials_action_validation(self):
         for bad in ({"limit": 0}, {"limit": True}, {"limit": 257}, {"extra": 1}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
