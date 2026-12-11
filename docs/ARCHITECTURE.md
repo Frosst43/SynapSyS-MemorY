@@ -130,6 +130,15 @@ el vocabulario y el motor solo lo aplica. La calidad se mide con
 [--sinonimos ARCHIVO]`, que separa el conjunto de ajuste de las consultas de
 reserva.
 
+Límite de normalización (calidad, no seguridad): `_normalize_term` aplica
+NFD + casefold, mientras el índice usa el tokenizador `unicode61
+remove_diacritics 2`. Para la mayoría de los términos latinos ambos
+coinciden, pero con caracteres especiales como `ß` (cuyo casefold despliega
+a `ss`) o `İ` un término expandido puede no matchear el token indexado y
+fallar el recall. **No hay fuga de ámbito**: la consulta SQL sigue filtrando
+por espacio y proyecto. El propietario debe escribir los sinónimos en la
+forma normalizada que usa el índice.
+
 ## Seguridad y privacidad
 
 - Aislamiento logico por `space` y `project` sin selector arbitrario en

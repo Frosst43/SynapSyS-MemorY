@@ -154,6 +154,16 @@ cada extracto compartirá su **etiqueta de origen** (el nombre del proyecto).
 El digest de revisión vincula la aprobación a la consulta revisada; los
 destinos y la etiqueta son decisión del propietario en el momento de aprobar.
 
+La protección de raíces pertenece al **registro**, no a la aprobación: en
+modo `registered` la política valida cada destino contra sus raíces y las
+cuatro raíces reservadas no pueden reasignarse (variantes de mayúsculas
+incluidas). En `owner-approved` no hay registro de raíces y la aprobación
+explícita y exacta del propietario es la autorización: una sola consulta,
+solo lectura, conjunto visible en la confirmación y receptor excluido.
+`_validated_destinations` no aplica ahí `_root_ok` porque el modo no tiene
+raíces que contrastar. Esto no concede más acceso que el propio propietario,
+que ya puede leer cualquier proyecto de su espacio.
+
 Al recoger con `cross_query_collect` (la misma acción y las mismas
 garantías de un solo uso), el broker busca en cada destino aprobado con la
 conexión de solo lectura existente, reúne los extractos por rondas (primer
