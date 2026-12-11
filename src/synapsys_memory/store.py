@@ -19,7 +19,7 @@ from typing import Any
 from uuid import uuid4
 from contextlib import contextmanager, closing
 
-from .secureio import canonical_path, reserve_private, _private_stat, _sqlite_directory, read_private
+from .secureio import canonical_path, reserve_private, _private_stat, _sqlite_directory, read_private, strict_json_loads
 
 SCHEMA_VERSION = 2
 # Vocabulario de sinónimos explícitos del propietario (sección 8.2 del relevo):
@@ -81,7 +81,10 @@ def load_synonyms(db_path: str | Path) -> dict[str, tuple[str, ...]]:
             return {}
         path = canonical_path(override)
     try:
-        data = json.loads(read_private(path, limit=MAX_SYNONYM_FILE_BYTES))
+        # MQ-02: parser estricto (rechaza claves JSON duplicadas y constantes no
+        # finitas), igual que la política de consultas cruzadas; un archivo válido
+        # se carga idéntico.
+        data = strict_json_loads(read_private(path, limit=MAX_SYNONYM_FILE_BYTES))
     except FileNotFoundError:
         return {}
     if not isinstance(data, dict) or set(data) != {"version", "terminos"}:

@@ -67,6 +67,16 @@ class SinonimosTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MemoryStore(self.db, space="lab", project="alfa", actor="test")
 
+    def test_duplicate_json_keys_in_vocabulary_are_rejected(self):
+        # MQ-02: el parser estricto rechaza claves JSON duplicadas (como hace la
+        # política de consultas cruzadas); ya no gana la última clave.
+        destino = synonyms_path(self.db)
+        destino.write_text('{"version": 1, "version": 1, "terminos": {"a": ["b"]}}',
+                           encoding="utf-8")
+        destino.chmod(0o600)
+        with self.assertRaises(ValueError):
+            MemoryStore(self.db, space="lab", project="alfa", actor="test")
+
     def test_terms_are_normalized_like_the_index(self):
         # El archivo usa la forma con diacrítico; la consulta, sin él. La
         # expansión solo funciona si la normalización iguala ambas formas.
