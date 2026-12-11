@@ -14,6 +14,17 @@ python3 -m venv .venv
 
 El [validador de la candidata](../scripts/validate_release.py) ejecuta la suite, la negociación MCP por stdio y la comunicación entre Bubblewrap y el broker. Usa datos temporales y escribe los registros y `summary.json` en la carpeta privada que indica al terminar. El resumen distingue los errores de ejecución y los componentes bloqueados por requisitos ausentes.
 
+## Línea base de recuperación
+
+`bench/recuperacion.py` mide con qué frecuencia la solución vigente aparece entre los tres primeros resultados de una consulta y cuánto cuesta encontrarla, sobre el corpus sintético versionado `bench/corpus_recuperacion.json` (datos inventados, claves lógicas estables y algunas consultas de reserva fuera del conjunto de ajuste). Cada ejecución abre bases temporales nuevas y separadas; no toca las bases del propietario.
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src .venv/bin/python bench/recuperacion.py \
+  --out resultado-recuperacion.json
+```
+
+El JSON incluye commit, versiones, corpus, consultas con claves esperadas y devueltas en orden, revisiones, violaciones de alcance, textos obsoletos, vacíos y latencias (mediana y p95 con su tamaño de muestra). Si hay un binario de Engram disponible (`--engram-bin RUTA` o `engram` en el PATH), se ejecuta también el comparador Engram 1.20.0 por MCP stdio con `ENGRAM_DATA_DIR` temporal y sincronización en la nube desactivada; cada consulta se mide en el modo `default` (todos los términos deben coincidir) y en `any` (equivalente al OR de `MemoryStore.recall`). Sin binario, la medida de Memory se entrega igualmente y el comparador queda señalado como no ejecutado. Las pruebas `tests/test_recuperacion_baseline.py` fijan esta línea como red de regresión.
+
 Para comprobar la transición de permisos de `/plan` con una instalación real de Harness, apunta `HARNESS_APP` al directorio que contiene sus paquetes y ejecuta la prueba con su versión de Node. Usa una sesión en memoria y el controlador de planificación de esa instalación. [Prueba del modo Plan](../tests/harness_native_plan.test.mjs)
 
 ```bash

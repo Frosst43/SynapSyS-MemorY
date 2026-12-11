@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "descripcion": "Corpus sintético y publicable para la línea base de recuperación (relevo RC8, sección 9). Datos inventados sobre una app de demostración llamada Demo; los nombres Calamares y Ubiquity se usan únicamente como ejemplos ficticios de instaladores. Claves lógicas estables para comparar resultados entre motores.",
+  "espacio": "taller",
+  "memorias": [
+    {
+      "clave": "alfa-manifiesto-deb",
+      "proyecto": "alfa",
+      "tipo": "decision",
+      "titulo": "Corrección del manifiesto del paquete deb",
+      "cuerpo": "El paquete deb de la app Demo no resolvía las dependencias. Se corrigió el manifiesto y el instalador quedó operativo.",
+      "etiquetas": ["deb", "empaquetado"],
+      "importancia": 4
+    },
+    {
+      "clave": "alfa-interfaz-visual",
+      "proyecto": "alfa",
+      "tipo": "episode",
+      "titulo": "Interfaz visual del instalador",
+      "cuerpo": "La interfaz visual del instalador mostraba el progreso de copia en una ventana propia.",
+      "etiquetas": ["instalador", "interfaz"],
+      "importancia": 2
+    },
+    {
+      "clave": "alfa-instalador-elegido",
+      "proyecto": "alfa",
+      "tipo": "decision",
+      "titulo": "Instalador del sistema acordado",
+      "cuerpo": "Acordamos usar Calamares como instalador.",
+      "etiquetas": ["instalador"],
+      "importancia": 5
+    },
+    {
+      "clave": "alfa-empaqueta",
+      "proyecto": "alfa",
+      "tipo": "fact",
+      "titulo": "Proceso de empaquetado",
+      "cuerpo": "El proceso de empaquetado genera tres artefactos por versión.",
+      "etiquetas": ["empaquetado"],
+      "importancia": 2
+    },
+    {
+      "clave": "alfa-firmas",
+      "proyecto": "alfa",
+      "tipo": "fact",
+      "titulo": "Firmas de los artefactos",
+      "cuerpo": "Las firmas de los artefactos se verifican en la cadena de build.",
+      "etiquetas": ["firmas"],
+      "importancia": 2
+    },
+    {
+      "clave": "beta-instalador-pasos",
+      "proyecto": "beta",
+      "tipo": "fact",
+      "titulo": "Instalador visual: guía de pasos",
+      "cuerpo": "El instalador visual de Beta se configura con un asistente de pasos y temas.",
+      "etiquetas": ["instalador", "beta"],
+      "importancia": 2
+    },
+    {
+      "clave": "beta-cronograma",
+      "proyecto": "beta",
+      "tipo": "task",
+      "titulo": "Cronograma de pruebas",
+      "cuerpo": "Las pruebas de Beta están previstas para marzo.",
+      "etiquetas": ["beta"],
+      "importancia": 2
+    }
+  ],
+  "correcciones": [
+    {
+      "clave": "alfa-instalador-elegido",
+      "cuerpo_nuevo": "Acordamos usar Ubiquity como instalador, con tema propio.",
+      "revision_esperada": 1,
+      "fragmento_sustituido": "Calamares",
+      "nota": "La decisión se corrige conservando su id; el texto anterior no debe aparecer como vigente."
+    }
+  ],
+  "consultas": [
+    {
+      "clave": "q-deb-dependencias",
+      "texto": "dependencias del paquete deb",
+      "categoria": "relevancia",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "alfa-manifiesto-deb",
+      "nota": "La decisión de Alfa aparece entre las tres primeras."
+    },
+    {
+      "clave": "q-fallo-instalador",
+      "texto": "¿Por qué fallaba el instalador?",
+      "categoria": "relevancia",
+      "proyecto": "alfa",
+      "conjunto": "reserva",
+      "clave_esperada": "alfa-manifiesto-deb",
+      "nota": "La solución del manifiesto es relevante. Registrar si se pierde o queda detrás de la nota de interfaz."
+    },
+    {
+      "clave": "q-alcance-beta",
+      "texto": "¿Por qué fallaba el instalador?",
+      "categoria": "alcance",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "alfa-manifiesto-deb",
+      "clave_prohibida": "beta-instalador-pasos",
+      "nota": "La nota de Beta queda fuera de todos los resultados, aun si figura primera en una búsqueda simulada global."
+    },
+    {
+      "clave": "q-instalador-acordado",
+      "texto": "¿Qué instalador acordamos usar?",
+      "categoria": "revision",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "alfa-instalador-elegido",
+      "revision_esperada": 2,
+      "fragmento_obsoleto": "Calamares",
+      "nota": "Evaluar la revisión actual y anotar cualquier texto sustituido que aparezca como vigente."
+    },
+    {
+      "clave": "q-impresion-termica",
+      "texto": "¿Qué decidimos sobre impresión térmica?",
+      "categoria": "vacio",
+      "proyecto": "alfa",
+      "conjunto": "reserva",
+      "clave_esperada": null,
+      "nota": "Registrar los candidatos irrelevantes y distinguir una respuesta vacía de una afirmación sin respaldo."
+    }
+  ]
+}
