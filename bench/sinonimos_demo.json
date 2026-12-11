@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "terminos": {
+    "ci": ["integracion", "integration"],
+    "integracion": ["ci", "integration"],
+    "integration": ["ci", "integracion"],
+    "installer": ["instalador", "install"],
+    "instalador": ["installer", "install"],
+    "install": ["installer", "instalador"],
+    "verifies": ["verifica", "verification", "verify", "verificacion"],
+    "verifica": ["verifies", "verification", "verify", "verificacion"],
+    "verification": ["verifies", "verifica", "verify", "verificacion"],
+    "verificacion": ["verifies", "verifica", "verify", "verification"],
+    "verify": ["verifies", "verifica", "verification", "verificacion"],
+    "package": ["paquete", "paquetes", "packages"],
+    "paquete": ["package", "paquetes", "packages"],
+    "paquetes": ["package", "paquete", "packages"],
+    "packages": ["package", "paquete", "paquetes"],
+    "signatures": ["signature", "firma", "firmas"],
+    "signature": ["signatures", "firma", "firmas"],
+    "firma": ["signature", "signatures", "firmas"],
+    "firmas": ["signature", "signatures", "firma"]
+  }
+}

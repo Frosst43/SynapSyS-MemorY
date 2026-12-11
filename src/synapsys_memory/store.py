@@ -14,13 +14,24 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from typing import Any
 from uuid import uuid4
 from contextlib import contextmanager, closing
 
-from .secureio import canonical_path, reserve_private, _private_stat, _sqlite_directory
+from .secureio import canonical_path, reserve_private, _private_stat, _sqlite_directory, read_private
 
 SCHEMA_VERSION = 2
+# Vocabulario de sinónimos explícitos del propietario (sección 8.2 del relevo):
+# archivo privado junto a la base, sin IA, aplicado de forma determinista al
+# consultar. Términos normalizados (minúsculas, sin diacríticos) como el índice.
+SYNONYMS_SUFFIX = ".sinonimos.json"
+MAX_FTS_TERMS = 12
+MAX_FTS_TERMS_WITH_SYNONYMS = 24
+MAX_SYNONYM_GROUPS = 512
+MAX_SYNONYM_TERMS_PER_GROUP = 32
+MAX_SYNONYM_FILE_BYTES = 64 * 1024
+_SYNONYM_TERM = re.compile(r"\w{1,40}", re.UNICODE)
 
 
 class MemoryConflictError(RuntimeError):
@@ -41,6 +52,83 @@ _MARKER_CODE_POINTS = tuple(range(0x01, 0x20)) + tuple(range(0xE000, 0xE080))
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _normalize_term(value: str) -> str:
+    """Normaliza como el índice FTS5: minúsculas y sin diacríticos."""
+    decomposed = unicodedata.normalize("NFD", value)
+    stripped = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return stripped.casefold()
+
+
+def synonyms_path(db_path: str | Path) -> Path:
+    return Path(str(Path(db_path)) + SYNONYMS_SUFFIX)
+
+
+def load_synonyms(db_path: str | Path) -> dict[str, tuple[str, ...]]:
+    """Carga el vocabulario de sinónimos privado junto a la base, si existe.
+
+    Formato ``{"version": 1, "terminos": {"término": ["equivalente", ...]}}``.
+    Los términos se normalizan (minúsculas, sin diacríticos) y se ordenan para
+    que la expansión sea determinista. Un archivo inválido se rechaza por
+    completo: el propietario corrige o retira el vocabulario. Sin archivo, la
+    búsqueda funciona exactamente igual que sin esta función.
+    """
+    path = synonyms_path(db_path)
+    if not path.exists() and not path.is_symlink():
+        override = os.environ.get("SYMEM_SYNONYMS", "")
+        if not override:
+            return {}
+        path = canonical_path(override)
+    try:
+        data = json.loads(read_private(path, limit=MAX_SYNONYM_FILE_BYTES))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict) or set(data) != {"version", "terminos"}:
+        raise ValueError("El vocabulario de sinónimos debe tener version y terminos")
+    if type(data["version"]) is not int or data["version"] != 1:
+        raise ValueError("Versión de vocabulario de sinónimos no compatible")
+    terminos = data["terminos"]
+    if not isinstance(terminos, dict) or len(terminos) > MAX_SYNONYM_GROUPS:
+        raise ValueError("Vocabulario de sinónimos demasiado grande o inválido")
+    mapping: dict[str, set[str]] = {}
+    for raw_term, raw_equivalents in terminos.items():
+        if not _SYNONYM_TERM.fullmatch(raw_term):
+            raise ValueError(f"Término de sinónimos inválido: {raw_term!r}")
+        term = _normalize_term(raw_term)
+        if not isinstance(raw_equivalents, list) or len(raw_equivalents) > MAX_SYNONYM_TERMS_PER_GROUP:
+            raise ValueError(f"Grupo de sinónimos inválido para {raw_term!r}")
+        equivalents = mapping.setdefault(term, set())
+        for raw in raw_equivalents:
+            if not _SYNONYM_TERM.fullmatch(raw):
+                raise ValueError(f"Equivalente de sinónimo inválido: {raw!r}")
+            normalized = _normalize_term(raw)
+            if normalized != term:
+                equivalents.add(normalized)
+    return {term: tuple(sorted(equivalents)) for term, equivalents in mapping.items() if equivalents}
+
+
+def expand_query_terms(terms: list[str], synonyms: dict[str, tuple[str, ...]]) -> list[str]:
+    """Expande términos base con sus equivalentes, de forma determinista.
+
+    Primero los términos base (como hoy, hasta ``MAX_FTS_TERMS``); después los
+    equivalentes de cada término en orden alfabético, hasta
+    ``MAX_FTS_TERMS_WITH_SYNONYMS`` en total. La búsqueda en el vocabulario
+    normaliza el término (minúsculas, sin diacríticos) pero la consulta
+    conserva la forma original para que FTS5 aplique su propio tokenizer. Sin
+    vocabulario, la lista sale idéntica a la entrada.
+    """
+    base = list(dict.fromkeys(terms))[:MAX_FTS_TERMS]
+    if not synonyms:
+        return base
+    expanded = list(base)
+    seen = {_normalize_term(term) for term in base}
+    for term in base:
+        for equivalent in synonyms.get(_normalize_term(term), ()):
+            if equivalent not in seen:
+                seen.add(equivalent)
+                expanded.append(equivalent)
+    return expanded[:MAX_FTS_TERMS_WITH_SYNONYMS]
 
 
 def _scope(value: str, name: str, *, optional: bool = False) -> str:
@@ -196,10 +284,11 @@ def read_approved_bodies(path: str | Path, *, space: str, project: str,
     project = _scope(project, "project")
     query = _text(query, "query", 500)
     _validate_limit(limit, 5)
-    terms = list(dict.fromkeys([word for word in _WORD.findall(query) if len(word) >= 2][:12]))
+    path = canonical_path(path)
+    terms = expand_query_terms([word for word in _WORD.findall(query) if len(word) >= 2],
+                               load_synonyms(path))
     if not terms:
         return []
-    path = canonical_path(path)
     try:
         _sqlite_directory(path.parent, create=False)
         _private_stat(path.lstat(), path=path)
@@ -265,6 +354,8 @@ class MemoryStore:
         if str(self.path) == ":memory:":
             raise ValueError("Se requiere una base persistente; use un archivo SQLite")
         self.path = reserve_private(self.path)
+        # Vocabulario opcional del propietario; un archivo inválido se rechaza.
+        self._synonimos = load_synonyms(self.path)
         self._lock = threading.RLock()
         self._db = sqlite3.connect(self.path, timeout=5, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
@@ -637,10 +728,11 @@ class MemoryStore:
         _validate_limit(limit, 20)
         if type(max_chars) is not int or not 100 <= max_chars <= 20_000:
             raise ValueError("max_chars debe estar entre 100 y 20000")
-        terms = [word for word in _WORD.findall(query) if len(word) >= 2][:12]
+        terms = expand_query_terms([word for word in _WORD.findall(query) if len(word) >= 2],
+                                   self._synonimos)
         if not terms:
             return []
-        match = " OR ".join('"' + word.replace('"', '""') + '"' for word in dict.fromkeys(terms))
+        match = " OR ".join('"' + word.replace('"', '""') + '"' for word in terms)
         now = _now_ms()
         with self._lock:
             rows = self._db.execute("""

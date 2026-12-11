@@ -77,6 +77,27 @@ class IntegridadCorpus(unittest.TestCase):
         self.assertIn("ajuste", conjuntos)
 
 
+class IntegridadCorpusCalidad(unittest.TestCase):
+    """El corpus de calidad de búsqueda (sección 8.2) cumple las invariantes."""
+
+    def test_corpus_calidad_valido_y_con_categorias(self):
+        banco = cargar_banco()
+        ruta = REPO / "bench" / "corpus_calidad_busqueda.json"
+        self.assertTrue(ruta.is_file())
+        corpus = banco.cargar_corpus(ruta)  # valida la estructura
+        categorias = {c["categoria"] for c in corpus["consultas"]}
+        for categoria in ("literal", "reformulacion", "siglas", "dos_idiomas",
+                          "vigencia", "vacio"):
+            self.assertIn(categoria, categorias, f"falta la categoría {categoria}")
+        conjuntos = {c["conjunto"] for c in corpus["consultas"]}
+        self.assertEqual({"ajuste", "reserva"}, conjuntos)
+        # Cada categoría de relevancia tiene alguna consulta de reserva o de ajuste.
+        por_clave = {m["clave"] for m in corpus["memorias"]}
+        for consulta in corpus["consultas"]:
+            if consulta["clave_esperada"] is not None:
+                self.assertIn(consulta["clave_esperada"], por_clave)
+
+
 class PipelineMemory(unittest.TestCase):
     """Fija la medida de Memory rc8 sobre el corpus versionado."""
 

@@ -55,11 +55,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import synapsys_memory
-from synapsys_memory.store import KINDS, MemoryStore
+from synapsys_memory.store import KINDS, MemoryStore, synonyms_path
 
 AQUI = Path(__file__).resolve().parent
 CORPUS_POR_DEFECTO = AQUI / "corpus_recuperacion.json"
-CATEGORIAS = ("relevancia", "alcance", "revision", "vacio")
+CATEGORIAS = ("relevancia", "alcance", "revision", "vacio", "literal",
+              "reformulacion", "siglas", "dos_idiomas", "vigencia")
 CONJUNTOS = ("ajuste", "reserva")
 MODOS_ENGRAM = ("default", "any")
 _MODO_ENGRAM_ARGS = {"default": {}, "any": {"match_mode": "any"}}
@@ -240,6 +241,13 @@ def _agregar(casos: list[dict], top_k: int) -> dict:
             hits = sum(1 for c in subset if c["acierto_top_k"])
             por_conjunto[conjunto] = {"consultas": len(subset), "aciertos_top_k": hits,
                                       "recall_at_k": round(hits / len(subset), 4)}
+    por_categoria = {}
+    for categoria in CATEGORIAS:
+        subset = [c for c in con_respuesta if c["categoria"] == categoria]
+        if subset:
+            hits = sum(1 for c in subset if c["acierto_top_k"])
+            por_categoria[categoria] = {"consultas": len(subset), "aciertos_top_k": hits,
+                                        "recall_at_k": round(hits / len(subset), 4)}
     return {
         "top_k": top_k,
         "consultas_con_respuesta": len(con_respuesta),
@@ -247,6 +255,7 @@ def _agregar(casos: list[dict], top_k: int) -> dict:
         "recall_at_k": round(len(aciertos) / len(con_respuesta), 4) if con_respuesta else None,
         "fallos": fallos,
         "por_conjunto": por_conjunto,
+        "por_categoria": por_categoria,
         "consultas_alcance": len(alcance),
         "violaciones_alcance": sum(len(c["claves_prohibidas_presentes"]) for c in alcance),
         "consultas_vacias": len(vacias),
@@ -260,11 +269,16 @@ def _agregar(casos: list[dict], top_k: int) -> dict:
 # ---------------------------------------------------------------- Motor Memory
 
 def ejecutar_memory(corpus: dict, *, reps: int = 10, limit: int = 5, top_k: int = 3,
-                    keep_temp: str | None = None) -> dict:
+                    keep_temp: str | None = None, sinonimos: str | None = None) -> dict:
     por_clave = {mem["clave"]: mem for mem in corpus["memorias"]}
     proyectos = sorted({mem["proyecto"] for mem in corpus["memorias"]})
     directorio = keep_temp or tempfile.mkdtemp(prefix="linea-base-memory-")
     db = Path(directorio) / "memory.sqlite3"
+    if sinonimos:
+        # El vocabulario se copia junto a la base temporal con permisos privados.
+        destino = synonyms_path(db)
+        destino.write_bytes(Path(sinonimos).read_bytes())
+        os.chmod(destino, 0o600)
     stores: dict[str, MemoryStore] = {}
     ids: dict[str, str] = {}
     ids_inv: dict[str, str] = {}
@@ -575,6 +589,11 @@ def _resumen(salida: dict, fh) -> None:
     print(f"  alcance: {agg['violaciones_alcance']} violaciones en {agg['consultas_alcance']} "
           f"casos; vacías: {agg['resultados_irrelevantes_en_vacias']} resultados irrelevantes; "
           f"obsoletos: {agg['resultados_obsoletos']}", file=fh)
+    por_categoria = agg.get("por_categoria") or {}
+    if por_categoria:
+        detalle = ", ".join(f"{cat} {v['aciertos_top_k']}/{v['consultas']}"
+                            for cat, v in sorted(por_categoria.items()))
+        print(f"  por categoría: {detalle}", file=fh)
     lat = mem["latencia_global"]
     print(f"  latencia: mediana {lat['mediana_ms']} ms, p95 {lat['p95_ms']} ms (n={lat['n']})",
           file=fh)
@@ -610,6 +629,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--engram-bin", help="Binario de Engram; por defecto, el del PATH")
     parser.add_argument("--no-engram", action="store_true",
                         help="Omite el comparador Engram")
+    parser.add_argument("--sinonimos", metavar="ARCHIVO",
+                        help="Vocabulario de sinónimos JSON para la medida de Memory")
     parser.add_argument("--keep-temp", metavar="DIRECTORIO",
                         help="Conserva las bases temporales en esta ruta (debe estar vacía)")
     args = parser.parse_args(argv)
@@ -623,7 +644,7 @@ def main(argv: list[str] | None = None) -> int:
         keep = str(Path(args.keep_temp).resolve())
         Path(keep).mkdir(parents=True, exist_ok=True)
     memory = ejecutar_memory(corpus, reps=args.reps, limit=args.limit, top_k=args.top_k,
-                             keep_temp=keep)
+                             keep_temp=keep, sinonimos=args.sinonimos)
     if args.no_engram:
         engram = {"ejecutado": False, "motivo": "Comparador omitido con --no-engram"}
     else:
@@ -643,7 +664,8 @@ def main(argv: list[str] | None = None) -> int:
                    "memorias": len(corpus["memorias"]),
                    "correcciones": len(corpus.get("correcciones", [])),
                    "consultas": len(corpus["consultas"])},
-        "parametros": {"reps": args.reps, "limit": args.limit, "top_k": args.top_k},
+        "parametros": {"reps": args.reps, "limit": args.limit, "top_k": args.top_k,
+                       "sinonimos": args.sinonimos},
         "memory": memory,
         "engram": engram,
         "comparacion": comparar(corpus, memory, engram),

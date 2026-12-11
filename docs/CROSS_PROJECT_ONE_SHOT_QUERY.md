@@ -316,7 +316,8 @@ ID de fila, espacio, proyecto fuente y caducidad, y cuenta los terminos que
 coinciden en cada candidata. Tras leerlas, el broker descarta las que hayan
 caducado durante la consulta; el resultado puede contener menos extractos
 que el limite. Se usan hasta 12 terminos de FTS5, como en recall ordinario, sin IA
-ni proveedores externos. Para evitar que el BM25 global de la base influya
+ni proveedores externos; con un vocabulario de sinónimos privado junto a la base, la
+expansión determinista puede llegar hasta 24 términos. Para evitar que el BM25 global de la base influya
 en el ranking de los extractos de A, se ordenan por coincidencias de terminos
 solo en A, importancia local, actualizacion y row ID estable. El recall
 ordinario (BM25 y sus metadatos) se mantiene sin cambios. Se acota la espera

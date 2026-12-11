@@ -117,6 +117,19 @@ actualizacion, y expiracion opcional.
 mejoras permitidas son deterministas (normalizacion, sinonimos
 explicitos, coincidencia aproximada clasica), SIN IA.
 
+**Sinonimos explicitos del propietario.** Un archivo privado
+`memory.sqlite3.sinonimos.json` junto a la base (o la ruta de `SYMEM_SYNONYMS`)
+define grupos de términos equivalentes: `{"version": 1, "terminos": {"ci":
+["integracion", "integration"], ...}}`. Al consultar, cada término se amplía
+con sus equivalentes normalizados (minúsculas, sin diacríticos, como el
+índice), de forma determinista y con tope de 24 términos (12 base más
+equivalentes). Un archivo inválido se rechaza al abrir el almacén; sin
+archivo, la búsqueda no cambia. No es IA ni inference: el propietario escribe
+el vocabulario y el motor solo lo aplica. La calidad se mide con
+`bench/recuperacion.py --corpus bench/corpus_calidad_busqueda.json
+[--sinonimos ARCHIVO]`, que separa el conjunto de ajuste de las consultas de
+reserva.
+
 ## Seguridad y privacidad
 
 - Aislamiento logico por `space` y `project` sin selector arbitrario en

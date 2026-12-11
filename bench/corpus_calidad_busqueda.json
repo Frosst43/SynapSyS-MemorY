@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "descripcion": "Corpus sintético y publicable para medir la calidad de búsqueda (relevo RC8, sección 8.2: «no recuerdo cómo lo llamamos»). Consultas literales, reformulaciones, siglas, términos en dos idiomas, vigencia y búsquedas sin respuesta sobre una app ficticia llamada Demo. Claves lógicas estables; algunas consultas de reserva quedan fuera del conjunto de ajuste.",
+  "espacio": "taller",
+  "memorias": [
+    {
+      "clave": "q-formato-datos",
+      "proyecto": "alfa",
+      "tipo": "decision",
+      "titulo": "Formato de intercambio acordado",
+      "cuerpo": "El formato de intercambio de datos entre servicios es JSONL con una clave por línea.",
+      "etiquetas": ["datos", "formato"],
+      "importancia": 4
+    },
+    {
+      "clave": "q-credenciales",
+      "proyecto": "alfa",
+      "tipo": "decision",
+      "titulo": "Credenciales de la API",
+      "cuerpo": "Las credenciales de la API se guardan en variables de entorno del servidor.",
+      "etiquetas": ["api", "seguridad"],
+      "importancia": 5
+    },
+    {
+      "clave": "q-pipeline-ci",
+      "proyecto": "alfa",
+      "tipo": "fact",
+      "titulo": "Pipeline CI",
+      "cuerpo": "El pipeline CI ejecuta las pruebas en runners Docker de cada rama.",
+      "etiquetas": ["ci", "docker"],
+      "importancia": 3
+    },
+    {
+      "clave": "q-firmas-paquetes",
+      "proyecto": "alfa",
+      "tipo": "decision",
+      "titulo": "Verificación de paquetes",
+      "cuerpo": "El instalador verifica las firmas GPG de los paquetes antes de copiarlos.",
+      "etiquetas": ["paquetes", "firmas"],
+      "importancia": 4
+    },
+    {
+      "clave": "q-base-datos",
+      "proyecto": "alfa",
+      "tipo": "decision",
+      "titulo": "Base de datos del servicio",
+      "cuerpo": "Usamos PostgreSQL como base de datos principal.",
+      "etiquetas": ["datos"],
+      "importancia": 5
+    },
+    {
+      "clave": "q-rotacion-logs",
+      "proyecto": "alfa",
+      "tipo": "fact",
+      "titulo": "Rotación de registros",
+      "cuerpo": "Los registros del servidor se rotan cada noche y se conservan 30 días.",
+      "etiquetas": ["logs"],
+      "importancia": 2
+    },
+    {
+      "clave": "q-web-vite",
+      "proyecto": "alfa",
+      "tipo": "episode",
+      "titulo": "Empaquetado de la web",
+      "cuerpo": "La interfaz web se empaqueta con Vite en modo producción.",
+      "etiquetas": ["web", "vite"],
+      "importancia": 2
+    }
+  ],
+  "correcciones": [
+    {
+      "clave": "q-base-datos",
+      "cuerpo_nuevo": "Usamos SQLite como base de datos principal, con Wal.",
+      "revision_esperada": 1,
+      "fragmento_sustituido": "PostgreSQL",
+      "nota": "La decisión se corrige conservando su id; el texto anterior no debe aparecer como vigente."
+    }
+  ],
+  "consultas": [
+    {
+      "clave": "cq-formato-literal",
+      "texto": "formato de intercambio de datos",
+      "categoria": "literal",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "q-formato-datos",
+      "nota": "Las palabras exactas guardadas deben devolver la decisión."
+    },
+    {
+      "clave": "cq-ci-sigla-expansion",
+      "texto": "integración continua",
+      "categoria": "siglas",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "q-pipeline-ci",
+      "nota": "La consulta expande la sigla CI; sin sinónimos el motor léxico no la encuentra."
+    },
+    {
+      "clave": "cq-firmas-english",
+      "texto": "installer verifies package signatures",
+      "categoria": "dos_idiomas",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "q-firmas-paquetes",
+      "nota": "La consulta está en inglés y el recuerdo en español; sin sinónimos cruzados no coincide."
+    },
+    {
+      "clave": "cq-ci-sigla-english",
+      "texto": "continuous integration pipeline",
+      "categoria": "siglas",
+      "proyecto": "alfa",
+      "conjunto": "reserva",
+      "clave_esperada": "q-pipeline-ci",
+      "nota": "Reserva: expansión inglesa de la sigla CI; verifica que la mejora generaliza fuera del ejemplo de ajuste."
+    },
+    {
+      "clave": "cq-firmas-paquetes-english",
+      "texto": "package signature verification",
+      "categoria": "dos_idiomas",
+      "proyecto": "alfa",
+      "conjunto": "reserva",
+      "clave_esperada": "q-firmas-paquetes",
+      "nota": "Reserva: términos ingleses distintos del ejemplo de ajuste; verifica generalización."
+    },
+    {
+      "clave": "cq-basedatos-vigencia",
+      "texto": "¿qué base de datos usamos?",
+      "categoria": "vigencia",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "q-base-datos",
+      "revision_esperada": 2,
+      "fragmento_obsoleto": "PostgreSQL",
+      "nota": "Debe devolver la revisión vigente (SQLite) sin el texto sustituido."
+    },
+    {
+      "clave": "cq-credenciales-reformulacion",
+      "texto": "¿dónde ponemos las contraseñas de acceso?",
+      "categoria": "reformulacion",
+      "proyecto": "alfa",
+      "conjunto": "ajuste",
+      "clave_esperada": "q-credenciales",
+      "nota": "Reformulación léxicamente lejana: «contraseñas de acceso» frente a «credenciales de la API»."
+    },
+    {
+      "clave": "cq-web-reformulacion",
+      "texto": "¿con qué se construye la parte visual?",
+      "categoria": "reformulacion",
+      "proyecto": "alfa",
+      "conjunto": "reserva",
+      "clave_esperada": "q-web-vite",
+      "nota": "Reformulación de reserva: «parte visual» frente a «interfaz web»."
+    },
+    {
+      "clave": "cq-logs-literal",
+      "texto": "rotación de registros del servidor",
+      "categoria": "literal",
+      "proyecto": "alfa",
+      "conjunto": "reserva",
+      "clave_esperada": "q-rotacion-logs",
+      "nota": "Literal de reserva: palabras casi exactas del recuerdo."
+    },
+    {
+      "clave": "cq-facturacion-vacio",
+      "texto": "¿qué decidimos sobre facturación electrónica?",
+      "categoria": "vacio",
+      "proyecto": "alfa",
+      "conjunto": "reserva",
+      "clave_esperada": null,
+      "nota": "El corpus no habla de facturación: debe distinguirse una respuesta vacía de una afirmación sin respaldo."
+    }
+  ]
+}
