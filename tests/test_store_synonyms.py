@@ -9,10 +9,11 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from synapsys_memory.store import (
-    MemoryStore, expand_query_terms, load_synonyms, read_approved_bodies,
-    synonyms_path,
+    MAX_SYNONYM_FILE_BYTES, MemoryStore, expand_query_terms, load_synonyms,
+    read_approved_bodies, synonyms_path,
 )
 
 
@@ -92,6 +93,71 @@ class SinonimosTests(unittest.TestCase):
         self.assertLessEqual(len(expand_query_terms(many, {})), 12)
         big = {"t0": tuple(f"x{i}" for i in range(30))}
         self.assertLessEqual(len(expand_query_terms(["t0"], big)), 24)
+
+    # ---- MQ-03.1: archivos de sinónimos adversarios (conservar el rechazo) ----
+
+    def test_symlinked_vocabulary_is_rejected(self):
+        target = self.base / "real-sin.json"
+        target.write_text(json.dumps({"version": 1, "terminos": {"a": ["b"]}}),
+                          encoding="utf-8")
+        target.chmod(0o600)
+        os.symlink(target, synonyms_path(self.db))
+        with self.assertRaises(ValueError):
+            MemoryStore(self.db, space="lab", project="alfa", actor="test")
+
+    def test_oversized_vocabulary_is_rejected(self):
+        # read_private comprueba el tamaño antes de interpretar el contenido.
+        destino = synonyms_path(self.db)
+        destino.write_bytes(b"x" * (MAX_SYNONYM_FILE_BYTES + 1024))
+        destino.chmod(0o600)
+        with self.assertRaises(ValueError):
+            MemoryStore(self.db, space="lab", project="alfa", actor="test")
+
+    def test_non_private_vocabulary_is_rejected(self):
+        destino = escribir_sinonimos(self.db, {"a": ["b"]})
+        destino.chmod(0o644)  # legible por grupo: no privado
+        with self.assertRaises(ValueError):
+            MemoryStore(self.db, space="lab", project="alfa", actor="test")
+
+    def test_smem_env_vocabulary_is_loaded_and_fails_closed(self):
+        # MQ-03: SYMEM_SYNONYMS carga un archivo privado válido y rechaza uno
+        # malformado (fail-closed), sin necesidad de archivo junto a la base.
+        custom = self.base / "custom-sin.json"
+        custom.write_text(json.dumps({"version": 1, "terminos": {"integracion": ["ci"]}}),
+                          encoding="utf-8")
+        custom.chmod(0o600)
+        self.assertFalse(synonyms_path(self.db).exists())
+        with patch.dict(os.environ, {"SYMEM_SYNONYMS": str(custom)}):
+            store = MemoryStore(self.db, space="lab", project="alfa", actor="test")
+            found = [item["title"] for item in store.recall("integración continua", limit=5)]
+            store.close()
+        self.assertIn("Pipeline CI", found)
+        bad = self.base / "bad-sin.json"
+        bad.write_text(json.dumps({"version": 9, "terminos": {}}), encoding="utf-8")
+        bad.chmod(0o600)
+        with patch.dict(os.environ, {"SYMEM_SYNONYMS": str(bad)}):
+            with self.assertRaises(ValueError):
+                MemoryStore(self.db, space="lab", project="alfa", actor="test")
+
+    # ---- MQ-03.2: la expansión no filtra entre proyectos ----
+
+    def test_synonym_expansion_does_not_leak_across_projects(self):
+        with MemoryStore(self.db, space="lab", project="beta", actor="test") as beta:
+            beta.remember("The installer verifies signatures.", title="Beta note",
+                          kind="fact")
+        escribir_sinonimos(self.db, {"installer": ["instalador"], "instalador": ["installer"]})
+        alfa = read_approved_bodies(self.db, space="lab", project="alfa",
+                                    query="installer", limit=5)
+        self.assertTrue(alfa)
+        self.assertTrue(any("instalador" in body for body in alfa))
+        self.assertFalse(any("signatures" in body for body in alfa),
+                         "fuga de contenido de beta hacia alfa")
+        beta_bodies = read_approved_bodies(self.db, space="lab", project="beta",
+                                           query="instalador", limit=5)
+        self.assertTrue(beta_bodies)
+        self.assertTrue(any("signatures" in body for body in beta_bodies))
+        self.assertFalse(any("paquetes" in body or "GPG" in body for body in beta_bodies),
+                         "fuga de contenido de alfa hacia beta")
 
 
 if __name__ == "__main__":

@@ -391,6 +391,67 @@ class MultiCrossQueryTests(unittest.TestCase):
               destinations=[A], show_origin_labels=False)
         self.assertEqual({"extracts": [BODY_A]}, client.cross_query_collect(rid))
 
+    # ---------------------------------------------------------- MQ-03: adversarios
+
+    def _send_raw(self, msg: dict) -> dict:
+        """Envía un mensaje JSON por el socket de datos con escapes ASCII.
+
+        ``request()`` serializa con ``ensure_ascii=False`` y no podría transportar
+        un surrogado suelto; este ayudante lo escapa (``ensure_ascii=True``) para
+        ejercitar la validación estricta del broker sobre el cable real.
+        """
+        raw = (json.dumps(msg, ensure_ascii=True) + "\n").encode("ascii")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(3)
+            sock.connect(str(self.data))
+            sock.sendall(raw)
+            chunks = bytearray()
+            while not chunks.endswith(b"\n"):
+                part = sock.recv(65536)
+                if not part:
+                    break
+                chunks.extend(part)
+        return json.loads(bytes(chunks))
+
+    def test_lone_surrogates_rejected_in_cross_query_requests(self):
+        # MQ-03: un surrogado suelto en la consulta se rechaza con un error de
+        # validación tanto en la acción de un destino como en la multi, y no deja
+        # petición pendiente.
+        surrogate = "\ud800"
+        for action, args in (
+            ("cross_query_request", {"source_project": A, "query": surrogate}),
+            ("cross_query_request_multi", {"query": surrogate}),
+        ):
+            with self.subTest(action=action):
+                resp = self._send_raw({"token": self.b_token, "action": action,
+                                       "args": args})
+                self.assertFalse(resp["ok"])
+                self.assertEqual("validation", resp.get("error"))
+        self.assertEqual([], self.admin("cross_query_list"))
+
+    def test_multi_approval_requires_exact_field_set(self):
+        # MQ-03: la aprobación multi exige exactamente sus campos (los sobrantes
+        # o faltantes se rechazan y no alteran el estado); una petición de un solo
+        # destino no admite los campos de destinos del multi.
+        rid = self.pending_multi()
+        review = self.show(rid)
+        base = {"request_id": rid, "review_digest": review["review_digest"],
+                "destinations": [A], "show_origin_labels": False}
+        with self.assertRaises(ValueError):  # campo sobrante
+            self.admin("cross_query_approve", **{**base, "extra": 1})
+        missing = {k: v for k, v in base.items() if k != "destinations"}
+        with self.assertRaises(ValueError):  # campo faltante
+            self.admin("cross_query_approve", **missing)
+        # Los rechazos no consumen ni aprueban: la petición sigue pendiente.
+        self.assertEqual("pending", self.show(rid)["state"])
+        # Una petición simple no acepta los campos de destinos del multi.
+        single = self.b.cross_query_request(A, QUERY)["request_id"]
+        s_review = self.show(single)
+        with self.assertRaises(ValueError):
+            self.admin("cross_query_approve", request_id=single,
+                       review_digest=s_review["review_digest"], destinations=[A],
+                       show_origin_labels=False)
+
 
 if __name__ == "__main__":
     unittest.main()
