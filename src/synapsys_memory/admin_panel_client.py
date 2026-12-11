@@ -182,8 +182,17 @@ class PanelClient:
     def review(self, request_id):
         return self._online("cross_query_show", request_id=request_id)
 
-    def approve(self, request_id, review_digest):
-        return self._online("cross_query_approve", request_id=request_id, review_digest=review_digest)
+    def approve(self, request_id, review_digest, destinations=None,
+                show_origin_labels=False):
+        """Aprueba una consulta. Con ``destinations`` fija el conjunto exacto
+        de una solicitud multi y elige si cada extracto comparte su proyecto
+        de origen. Una solicitud de un solo destino rechaza esos campos."""
+        extra = {}
+        if destinations is not None:
+            extra["destinations"] = list(destinations)
+            extra["show_origin_labels"] = bool(show_origin_labels)
+        return self._online("cross_query_approve", request_id=request_id,
+                            review_digest=review_digest, **extra)
 
     def deny(self, request_id):
         return self._online("cross_query_deny", request_id=request_id)

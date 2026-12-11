@@ -63,8 +63,12 @@ class FakeClient:
     def review(self, request_id):
         return dict(self.request, review_digest=self.digest)
 
-    def approve(self, request_id, review_digest):
-        self.actions.append(('approve', request_id, review_digest))
+    def approve(self, request_id, review_digest, destinations=None, show_origin_labels=False):
+        if destinations is None:
+            self.actions.append(('approve', request_id, review_digest))
+        else:
+            self.actions.append(('approve', request_id, review_digest,
+                                 destinations, show_origin_labels))
         self.request['state'] = 'approved'
 
     def cancel(self, request_id):
@@ -217,6 +221,56 @@ class AdminPanelTests(unittest.TestCase):
         with patch.object(self.panel, '_confirm', return_value=True):
             self.panel.cancel.click()
         self.wait(lambda: self.client.actions[-1] == ('cancel', 'synthetic-request-id') and not self.panel._busy)
+
+    def test_multi_request_asks_destinations_and_labels_before_approving(self):
+        from synapsys_memory.admin_panel import _MultiDestinationDialog
+        self.client.request = dict(request_id='multi-request', state='pending',
+                                   session='demo-session', peer_uid=1000, client='fixture',
+                                   space='prueba', recipient_project='b',
+                                   policy_mode='owner-approved', root=None,
+                                   query='¿qué formato?', limit=3, max_bytes=4096,
+                                   expires_at=1_900_000_000, kind='multi', suggestions=['a'],
+                                   destinations=None, show_origin_labels=False,
+                                   candidate_projects=['a', 'c'])
+        self.select_request()
+        self.assertIn('Varios destinos', self.panel.request_list.item(0).text())
+        review = self.panel.request_detail.toPlainText()
+        self.assertIn('Consulta a varios destinos', review)
+        self.assertIn('Sugerencias del agente', review)
+        self.assertIn('Candidatos del espacio', review)
+        self.assertIn('a, c', review)
+        # Volver en el diálogo de destinos no aprueba ni pregunta la confirmación.
+        with patch.object(_MultiDestinationDialog, 'choice', return_value=None), \
+             patch.object(self.panel, '_confirm', return_value=True) as confirm:
+            self.panel.approve.click()
+        self.assertEqual([], self.client.actions)
+        confirm.assert_not_called()
+        with patch.object(_MultiDestinationDialog, 'choice',
+                          return_value=(['a', 'c'], True)), \
+             patch.object(self.panel, '_confirm', return_value=True) as confirm:
+            self.panel.approve.click()
+        self.assertIn('Destinos elegidos', confirm.call_args[0][1])
+        self.wait(lambda: self.client.actions and not self.panel._busy)
+        self.assertEqual(('approve', 'multi-request', 'fixture-digest', ['a', 'c'], True),
+                         self.client.actions[0])
+
+    def test_multi_dialog_prechecks_suggestions_and_requires_a_choice(self):
+        from PySide6.QtWidgets import QDialog
+        from synapsys_memory.admin_panel import _MultiDestinationDialog
+        dialog = _MultiDestinationDialog(self.panel, ['a', 'b', 'c'], ['b'])
+        self.assertTrue(dialog.boxes['b'].isChecked())
+        self.assertFalse(dialog.boxes['a'].isChecked())
+
+        def accept_with():
+            dialog.boxes['a'].setChecked(True)
+            return QDialog.DialogCode.Accepted
+
+        with patch.object(dialog, 'exec', accept_with):
+            self.assertEqual((['a', 'b'], False), dialog.choice())
+        empty = _MultiDestinationDialog(self.panel, [], [])
+        self.assertEqual({}, empty.boxes)
+        with patch.object(empty, 'exec', lambda: QDialog.DialogCode.Accepted):
+            self.assertIsNone(empty.choice())
 
     def test_offline_transition_hides_requests_and_errors_clear_content(self):
         self.select_request()

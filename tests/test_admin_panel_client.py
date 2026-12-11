@@ -99,6 +99,22 @@ class PanelClientTests(unittest.TestCase):
         self.assertTrue(b.remember("El broker continúa")["created"])
         self.assertEqual(self.panel.refresh(), "online")
 
+    def test_admin_approves_multi_destinations_with_origin_labels(self):
+        self.broker.start()
+        a, b = self.cli("A"), self.cli("B")
+        a.remember("formato JSONL")
+        self.assertEqual(self.panel.refresh(), "online")
+        rid = b.cross_query_request_multi("formato")["request_id"]
+        review = self.panel.review(rid)
+        self.assertEqual("multi", review["kind"])
+        # owner-approved: la base dice qué proyectos hay en el espacio.
+        self.assertEqual(["A"], review["candidate_projects"])
+        approved = self.panel.approve(rid, review["review_digest"], destinations=["A"],
+                                      show_origin_labels=True)
+        self.assertEqual("approved", approved["state"])
+        result = b.cross_query_collect(rid)
+        self.assertEqual([{"project": "A", "text": "formato JSONL"}], result["extracts"])
+
     def test_offline_snapshot_is_read_only_then_recovers(self):
         self.broker.start()
         a = self.cli("A")

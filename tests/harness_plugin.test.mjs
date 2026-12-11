@@ -197,7 +197,7 @@ case "$5" in */general) [ -f "$3-linked" ] && exit 0; exit 3;; */nested) exit 4;
   const get = 'mcp__synapsys_memory__memory_get'
   const context = 'mcp__synapsys_memory__memory_context'
   function assertPlanning() {
-    for (const action of ['remember', 'update', 'forget', 'cross_query_request', 'cross_query_collect', 'future_action']) {
+    for (const action of ['remember', 'update', 'forget', 'cross_query_request', 'cross_query_request_multi', 'cross_query_collect', 'future_action']) {
       assert.match(permission(a, 'mcp__synapsys_memory__memory_' + action), /planificación/)
     }
     for (const action of ['context', 'get', 'recall', 'recent', 'stats', 'audit']) {
@@ -251,6 +251,9 @@ case "$5" in */general) [ -f "$3-linked" ] && exit 0; exit 3;; */nested) exit 4;
   const request = 'mcp__synapsys_memory__memory_cross_query_request'
   assert.equal(permission(a, request), undefined)
   assert.equal(permission(b, request), undefined)
+  const requestMulti = 'mcp__synapsys_memory__memory_cross_query_request_multi'
+  assert.equal(permission(a, requestMulti), undefined)
+  assert.equal(permission(b, requestMulti), undefined)
   a.state.presetPlan = undefined
   a.state.globalPlan = { get: () => { throw new Error('projection unavailable') } }
   assertPlanning()

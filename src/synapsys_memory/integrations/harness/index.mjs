@@ -14,7 +14,8 @@ const projectReadTools = new Set([
 ])
 const readonlyTools = new Set([
   ...projectReadTools,
-  'memory_cross_query_request', 'memory_cross_query_collect',
+  'memory_cross_query_request', 'memory_cross_query_request_multi',
+  'memory_cross_query_collect',
   'mem_current_project', 'mem_context', 'mem_search', 'mem_get_observation',
 ])
 

@@ -13,9 +13,9 @@ import unicodedata
 from PySide6.QtCore import QObject, QProcess, QThread, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton,
-    QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
+    QPushButton, QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from .admin_panel_client import PanelClient
@@ -69,11 +69,34 @@ def _memory_view(row):
 
 
 def _review_view(row):
-    lines = [f"Fuente · {_scope_name(row['source_project'])}",
-             f"Receptor · {_scope_name(row['recipient_project'])}", f"Espacio · {_text(row['space'])}",
-             f"Cliente · {_text(row.get('client'))}", f"Sesión · {_text(row.get('session'))}",
-             f"UID · {_text(row.get('peer_uid'))}", f"Petición · {_text(row['request_id'])}",
-             f"Estado · {_state(row['state'])}", f"Modo · {_text(row.get('policy_mode'))}"]
+    if row.get('kind') == 'multi':
+        lines = ['Consulta a varios destinos · el propietario elige qué proyectos aportan',
+                 f"Receptor · {_scope_name(row['recipient_project'])}",
+                 f"Espacio · {_text(row['space'])}",
+                 f"Cliente · {_text(row.get('client'))}", f"Sesión · {_text(row.get('session'))}",
+                 f"UID · {_text(row.get('peer_uid'))}", f"Petición · {_text(row['request_id'])}",
+                 f"Estado · {_state(row['state'])}", f"Modo · {_text(row.get('policy_mode'))}"]
+        suggestions = row.get('suggestions') or []
+        if suggestions:
+            lines.append('Sugerencias del agente · '
+                         + ', '.join(_scope_name(name) for name in suggestions))
+        destinations = row.get('destinations')
+        if destinations:
+            lines.append('Destinos aprobados · '
+                         + ', '.join(_scope_name(name) for name in destinations))
+            lines.append('Etiqueta de origen · '
+                         + ('se comparte' if row.get('show_origin_labels') else 'no se comparte'))
+        candidates = row.get('candidate_projects') or []
+        if candidates:
+            lines.append('Candidatos del espacio · '
+                         + ', '.join(_scope_name(name) for name in candidates))
+    else:
+        lines = [f"Fuente · {_scope_name(row['source_project'])}",
+                 f"Receptor · {_scope_name(row['recipient_project'])}",
+                 f"Espacio · {_text(row['space'])}",
+                 f"Cliente · {_text(row.get('client'))}", f"Sesión · {_text(row.get('session'))}",
+                 f"UID · {_text(row.get('peer_uid'))}", f"Petición · {_text(row['request_id'])}",
+                 f"Estado · {_state(row['state'])}", f"Modo · {_text(row.get('policy_mode'))}"]
     if row.get('root') is not None:
         lines.append('Raíz · ' + _text(row['root']))
     if row.get('policy_mode') == 'owner-approved':
@@ -86,6 +109,53 @@ def _review_view(row):
 
 def _state(value):
     return {'pending': 'Pendiente', 'approved': 'Aprobada'}.get(value, _text(value))
+
+
+class _MultiDestinationDialog(QDialog):
+    """Selección del propietario del conjunto exacto de destinos multi."""
+
+    def __init__(self, parent, candidates, suggestions):
+        super().__init__(parent)
+        self.setWindowTitle('Aprobar consulta a varios destinos')
+        layout = QVBoxLayout(self)
+        intro = QLabel('Elige los proyectos que aportarán recuerdos a esta consulta. '
+                       'El presupuesto y la entrega son únicos para el conjunto.')
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.boxes = {}
+        if candidates:
+            for name in candidates:
+                box = QCheckBox(_scope_name(name))
+                if name in (suggestions or []):
+                    box.setChecked(True)
+                layout.addWidget(box)
+                self.boxes[name] = box
+        else:
+            hint = QLabel('No hay proyectos candidatos en la base. Retira la solicitud '
+                          'o inscribe recuerdos antes de aprobar una consulta multi.')
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
+        self.labels = QCheckBox('Compartir la etiqueta del proyecto de origen con cada extracto')
+        layout.addWidget(self.labels)
+        buttons = QHBoxLayout()
+        ok = QPushButton('Continuar')
+        ok.setDefault(True)
+        back = QPushButton('Volver')
+        ok.clicked.connect(self.accept)
+        back.clicked.connect(self.reject)
+        buttons.addStretch(1)
+        buttons.addWidget(back)
+        buttons.addWidget(ok)
+        layout.addLayout(buttons)
+
+    def choice(self):
+        """(destinos, etiqueta) tras aceptar, o None si el propietario vuelve."""
+        if self.exec() != QDialog.DialogCode.Accepted:
+            return None
+        destinations = [name for name, box in self.boxes.items() if box.isChecked()]
+        if not destinations:
+            return None
+        return destinations, self.labels.isChecked()
 
 
 class _Worker(QObject):
@@ -426,7 +496,9 @@ class AdminPanel(QMainWindow):
         elif op == 'requests':
             self.request_list.clear()
             for row in value:
-                self._item(self.request_list, _scope_name(row['source_project']) + ' → ' + _scope_name(row['recipient_project']) + '\n' + _state(row['state']), row['request_id'])
+                origin = ('Varios destinos' if row.get('kind') == 'multi'
+                          else _scope_name(row.get('source_project')))
+                self._item(self.request_list, origin + ' → ' + _scope_name(row['recipient_project']) + '\n' + _state(row['state']), row['request_id'])
             if not value:
                 self.request_detail.setPlaceholderText('No hay solicitudes pendientes ni aprobadas.')
         elif op == 'review':
@@ -547,14 +619,30 @@ class AdminPanel(QMainWindow):
             return
         label = {'approve': 'Aprobar consulta', 'deny': 'Denegar solicitud', 'cancel': 'Cancelar solicitud'}[op]
         text = _review_view(row)
+        destinations = show_labels = None
         if op == 'approve':
             text += '\n\nEl chat receptor podrá conservar los extractos, aunque la coincidencia solo aparezca en el título o las etiquetas.'
+            if row.get('kind') == 'multi' and row['state'] == 'pending':
+                # El propietario fija el conjunto exacto y la etiqueta de origen.
+                dialog = _MultiDestinationDialog(self, row.get('candidate_projects') or [],
+                                                 row.get('suggestions') or [])
+                choice = dialog.choice()
+                if choice is None or self._review is not row or self.mode != 'online':
+                    return
+                destinations, show_labels = choice
+                text += ('\n\nDestinos elegidos · '
+                         + ', '.join(_scope_name(name) for name in destinations)
+                         + '\nEtiqueta de origen · '
+                         + ('se comparte' if show_labels else 'no se comparte'))
         if self._confirm(label, text, label) and self._review is row and self.mode == 'online':
             self._busy = True
             self._reset_request()
             args = {'request_id': row['request_id']}
             if op == 'approve':
                 args['review_digest'] = row['review_digest']
+                if destinations is not None:
+                    args['destinations'] = destinations
+                    args['show_origin_labels'] = show_labels
             self._send(op, **args)
 
     def _bind_harness_chat(self):

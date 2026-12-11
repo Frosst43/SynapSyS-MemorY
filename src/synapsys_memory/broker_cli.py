@@ -52,13 +52,38 @@ def _cross_command(args, key: str) -> int:
         review = admin_request(args.admin_socket, key, "cross_query_show", request_id=request_id)
         if review["state"] != "pending":
             raise PermissionError("La peticion ya no esta pendiente")
-        print("Origen (source_project) -> destino (recipient_project); consulta y limites exactos:")
+        multi = review.get("kind") == "multi"
+        if multi:
+            print("Consulta a varios destinos: el propietario elige que proyectos aportan recuerdos.")
+        else:
+            print("Origen (source_project) -> destino (recipient_project); consulta y limites exactos:")
         print(json.dumps(_cross_view(review), ensure_ascii=True, indent=2))
         if review.get("policy_mode") == "owner-approved":
-            print("AVISO: esta consulta puede cruzar raices. Comprueba el proyecto fuente y el receptor.")
+            print("AVISO: esta consulta puede cruzar raices. Comprueba los proyectos elegidos.")
         print("Se entregan prefijos del cuerpo, incluso si solo coincide el titulo o una etiqueta.")
         print("AVISO: lo entregado puede permanecer en el chat receptor incluso tras revocar.")
         print("Una sola busqueda, sin ampliar permisos ni acceso a archivos.")
+        extra = {}
+        if multi:
+            candidates = review.get("candidate_projects") or []
+            if candidates:
+                print("Proyectos candidatos del espacio: " + ", ".join(candidates))
+            else:
+                print("No hay proyectos candidatos en la base; puedes escribir un nombre valido.")
+            try:
+                chosen = input("Proyectos que aportaran recuerdos (nombres separados por coma): ")
+            except (EOFError, KeyboardInterrupt):
+                chosen = ""
+            destinations = [part.strip() for part in chosen.split(",") if part.strip()]
+            if not destinations:
+                print("No aprobado; no se ha cambiado el estado.")
+                return 1
+            try:
+                labels = input("Compartir la etiqueta del proyecto de origen? (s/N): ")
+            except (EOFError, KeyboardInterrupt):
+                labels = ""
+            extra = {"destinations": destinations,
+                     "show_origin_labels": labels.strip().lower() in ("s", "si", "y", "yes")}
         confirmation = "APPROVE " + review["request_id"]
         try:
             answer = input("Escribe exactamente " + confirmation + " para aprobar: ")
@@ -68,7 +93,7 @@ def _cross_command(args, key: str) -> int:
             print("No aprobado; no se ha cambiado el estado.")
             return 1
         result = admin_request(args.admin_socket, key, action, request_id=request_id,
-                               review_digest=review["review_digest"])
+                               review_digest=review["review_digest"], **extra)
     else:
         result = admin_request(args.admin_socket, key, action, request_id=request_id)
     print(json.dumps(result, ensure_ascii=True, indent=2))

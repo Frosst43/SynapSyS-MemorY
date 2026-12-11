@@ -47,6 +47,7 @@ RIGHTS_BY_ACTION = {
     "recall": frozenset({"read"}), "recent": frozenset({"read"}), "get": frozenset({"read"}),
     "stats": frozenset({"read"}), "audit": frozenset({"read"}), "context": frozenset({"read"}),
     "cross_query_request": frozenset({"read"}), "cross_query_collect": frozenset({"read"}),
+    "cross_query_request_multi": frozenset({"read"}),
 }
 
 
@@ -58,6 +59,7 @@ ALLOWED_ARGS = {
     "update": {"id", "body", "title", "expected_revision", "importance", "tags"},
     "forget": {"id", "expected_revision"},
     "cross_query_request": {"source_project", "query", "limit", "max_bytes", "ttl_seconds"},
+    "cross_query_request_multi": {"query", "limit", "max_bytes", "ttl_seconds", "suggestions"},
     "cross_query_collect": {"request_id"},
 }
 
@@ -187,6 +189,14 @@ class BrokerClient:
                             max_bytes: int = 4096, ttl_seconds: int = 120) -> dict:
         return self._op("cross_query_request", source_project=source_project, query=query,
                         limit=limit, max_bytes=max_bytes, ttl_seconds=ttl_seconds)
+
+    def cross_query_request_multi(self, query: str, *, limit: int = 3,
+                                  max_bytes: int = 4096, ttl_seconds: int = 120,
+                                  suggestions: list[str] | None = None) -> dict:
+        # Sin destino nombrado: el propietario fija el conjunto exacto al aprobar.
+        return self._op("cross_query_request_multi", query=query, limit=limit,
+                        max_bytes=max_bytes, ttl_seconds=ttl_seconds,
+                        suggestions=suggestions)
 
     def cross_query_collect(self, request_id: str) -> dict:
         return self._op("cross_query_collect", request_id=request_id)
@@ -493,7 +503,10 @@ class BrokerDaemon:
                           "cross_query_deny", "cross_query_cancel"):
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Invalid cross-query admin fields")
-                return self._cross.admin(action, args)
+                result = self._cross.admin(action, args)
+                if action in ("cross_query_list", "cross_query_show"):
+                    self._enrich_cross_candidates(result)
+                return result
             if action == "capabilities":
                 if args or set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Solicitud de capacidades no válida")
@@ -502,7 +515,7 @@ class BrokerDaemon:
                         # aditiva: los clientes rc7 lo ignoran sin romperse.
                         "features": ["project-grants", "session-revocation",
                                      "peer-uid", "one-shot-cross-query",
-                                     "denial-audit"],
+                                     "multi-destination-cross-query", "denial-audit"],
                         "cross_query_mode": self._cross.policy.mode}
             if action == "grant":
                 session = _scope(args["session"], "session")
@@ -549,6 +562,32 @@ class BrokerDaemon:
                     raise ValueError("limit debe ser un entero entre 1 y 256")
                 return self._denials.snapshot(limit)
             raise ValueError("Accion admin desconocida")
+
+    def _enrich_cross_candidates(self, result) -> None:
+        """Añade al propietario los destinos candidatos de una solicitud multi pendiente.
+
+        Solo la vista administrativa (clave + UID del propietario) ve candidatos;
+        la solicitud al agente nunca revela qué proyectos existen.
+        """
+        views = result if isinstance(result, list) else [result]
+        for view in views:
+            if (isinstance(view, dict) and view.get("kind") == "multi"
+                    and view.get("state") == "pending"):
+                view["candidate_projects"] = self._cross_candidates(view)
+
+    def _cross_candidates(self, view: dict) -> list[str]:
+        policy = self._cross.policy
+        space, recipient = view["space"], view["recipient_project"]
+        if policy.mode == "registered":
+            return sorted(source for (s, r, source) in policy.allowed
+                          if s == space and r == recipient)
+        # owner-approved: el broker no conoce raíces; la base dice qué hay.
+        try:
+            rows = AdminReader(self.db).projects(offset=0, limit=100)
+        except (OSError, RuntimeError, ValueError, sqlite3.Error):
+            return []
+        return sorted(row["project"] for row in rows
+                      if row["space"] == space and row["project"] != recipient)
 
     def _panel(self, action: str, args: dict):
         # Called only by the authenticated admin channel, under the broker lock.
@@ -640,7 +679,8 @@ class BrokerDaemon:
                 self._denials.record("right_not_granted",
                                      action=_audit_action(action), **scope)
                 raise PermissionError("Permiso no concedido")
-            if action in ("cross_query_request", "cross_query_collect"):
+            if action in ("cross_query_request", "cross_query_request_multi",
+                          "cross_query_collect"):
                 if set(msg) != {"token", "action", "args"}:
                     raise ValueError("Invalid cross-query fields")
                 try:
@@ -649,6 +689,9 @@ class BrokerDaemon:
                         # Ordinary calls check just their own credential.
                         self._cross.prune(self._sessions)
                         return self._cross.create(session, grant, **args)
+                    if action == "cross_query_request_multi":
+                        self._cross.prune(self._sessions)
+                        return self._cross.create_multi(session, grant, **args)
                     return self._cross.collect(
                         session, grant, args["request_id"],
                         lambda **options: read_approved_bodies(self.db, **options),

@@ -134,13 +134,63 @@ La recogida prematura, ajena, desconocida, caducada, denegada, cancelada o
 consumida responde con denegacion generica y no permite inferir el estado de
 peticiones de otra sesion.
 
+## Consulta autorizada a varios destinos
+
+Cuando el usuario pide consultar varios proyectos a la vez o no sabe en
+cuál está la solución, la sesión con lectura puede crear una solicitud
+`cross_query_request_multi` sin destino nombrado. El agente no necesita
+enumerar los proyectos del propietario: `suggestions` es opcional (hasta 8
+nombres con formato válido) y sirve solo de pista en la pantalla del
+propietario; el broker no comprueba su existencia y la aceptación no revela
+qué proyectos hay. En modo `registered` la solicitud solo se acepta si la
+política autoriza al menos un par para el receptor.
+
+La aprobación la decide el propietario una sola vez, como en el caso de un
+destino: revisa la consulta exacta y fija el **conjunto exacto de destinos**
+(hasta 8, distintos del receptor, uno por uno validado contra la política
+en modo `registered`; en `owner-approved` cualquier proyecto del espacio,
+aunque la pantalla candide solo los que la base contiene). También elige si
+cada extracto compartirá su **etiqueta de origen** (el nombre del proyecto).
+El digest de revisión vincula la aprobación a la consulta revisada; los
+destinos y la etiqueta son decisión del propietario en el momento de aprobar.
+
+Al recoger con `cross_query_collect` (la misma acción y las mismas
+garantías de un solo uso), el broker busca en cada destino aprobado con la
+conexión de solo lectura existente, reúne los extractos por rondas (primer
+extracto de cada destino en orden alfabético, después el segundo, y así) y
+aplica **un único presupuesto** al conjunto: el límite total de extractos y
+los bytes totales de la respuesta, no por proyecto. Los empates se resuelven
+de forma repetible: el mismo conjunto aprobado produce siempre el mismo
+orden. Sin etiqueta de origen el resultado es idéntico en forma al de un
+destino (`{"extracts": ["...", "..."]}`); con etiqueta, cada entrada es
+`{"project": "...", "text": "..."}`.
+
+**Fuentes retiradas o cambiadas.** Una fuente aprobada que ya no tenga
+recuerdos vigentes (retirada, borrada o caducada) no aporta contenido ni
+indicios de su existencia: desaparece del resultado sin rastro. Un fallo de
+SQLite durante la búsqueda consume la aprobación y exige una nueva
+solicitud, igual que en el caso de un destino. Revocar o rotar la credencial
+invalida la solicitud completa.
+
+**Criterios de aceptación** (`tests/test_cross_query_multi.py`): un
+proyecto elegido aporta la respuesta; uno excluido con palabras idénticas
+no aporta contenido ni indicios; cancelar, caducar o consumir impide
+recoger más; dos recogidas concurrentes producen como máximo una entrega;
+el presupuesto es único para el conjunto; la etiqueta de origen sigue la
+elección del propietario; la escritura sigue vinculada al proyecto de
+origen y ningún extracto se guarda automáticamente en el receptor.
+
 ## Panel de administración y consentimiento
 
 En la pestaña **Solicitudes** del panel de escritorio, selecciona una solicitud
 para ver el proyecto que aporta los recuerdos, el que recibirá los extractos,
 el texto exacto, los límites y la caducidad. Al pulsar **Aprobar consulta**,
 el diálogo muestra la petición completa. Confirmar envía al broker el ID y
-el digest de esa revisión. Puedes denegar una petición pendiente o cancelar
+el digest de esa revisión. Para una solicitud a varios destinos, el diálogo
+muestra los proyectos candidatos del espacio (con las sugerencias del agente
+preselccionadas), permite elegir el conjunto exacto que aportará recuerdos y
+si cada extracto comparte su etiqueta de origen; sin candidatos, la
+aprobación multi se retira. Puedes denegar una petición pendiente o cancelar
 una aprobación que todavía no se ha consumido. Estas acciones requieren que
 Memory esté encendido. [Instalación del panel](../README.md#panel-de-administración-local)
 
@@ -166,10 +216,14 @@ admin=(synapsys-memory-broker
 stdin y stdout en el mismo dispositivo de terminal administrado por el
 propietario, y muestra la revision antes de pedir la frase
 `APPROVE ID` exacta (no hay `--yes`, pipe de confirmacion ni variable de
-entorno para aprobar). La CLI usa el socket administrativo con los controles
-existentes de UID del propietario y clave. Obtiene una revision inmutable y
-manda su `review_digest` junto al ID. El broker valida ese digest, el estado,
-la caducidad y la politica bajo el bloqueo de autorizacion. `deny` solo
+entorno para aprobar). Para una solicitud a varios destinos, antes de la
+frase de confirmación la terminal pide los nombres de los proyectos que
+aportarán recuerdos (separados por coma) y si cada extracto comparte su
+etiqueta de origen; sin destinos, no se aprueba nada. La CLI usa el socket
+administrativo con los controles existentes de UID del propietario y clave.
+Obtiene una revision inmutable y manda su `review_digest` junto al ID. El
+broker valida ese digest, el estado, la caducidad y la politica bajo el
+bloqueo de autorizacion. `deny` solo
 actua sobre pendientes; `cancel` elimina pendientes o aprobadas sin uso.
 
 Ejemplo de la revision administrativa (ID y fecha ficticios):
@@ -220,7 +274,13 @@ En el adaptador respaldado por broker, con permiso `read`, se registran:
 
 - `memory_cross_query_request(source_project, query, limit=3,
   max_bytes=4096, ttl_seconds=120)`.
+- `memory_cross_query_request_multi(query, limit=3, max_bytes=4096,
+  ttl_seconds=120, suggestions=None)`.
 - `memory_cross_query_collect(request_id)`.
+
+La planificación de Harness bloquea las tres (recoger consume una aprobación)
+y un preset de solo lectura permite solicitar y recoger, como las lecturas
+ordinarias del proyecto.
 
 No se registran en modo SQLite directo ni en sesiones exclusivamente de
 escritura. El adaptador rechaza campos de seleccion de contexto en las
