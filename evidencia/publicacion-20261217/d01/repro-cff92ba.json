@@ -1,0 +1,12 @@
+{
+  "source": "/home/frosst/Documentos/ChatGPT/synapsys memory/develop",
+  "sha": "cff92bac2458e79b46532c3eb51062fb5ab8cff9",
+  "git_status": "",
+  "capacity": 256,
+  "stored": 256,
+  "most_recent_repeated_session": "s000",
+  "recent_event_visible": true,
+  "repeat_emitted_log_line": false,
+  "captured_log_lines": 257,
+  "expected": "La nueva denegación de s000 debe reentrar en el anillo tras ser expulsada."
+}

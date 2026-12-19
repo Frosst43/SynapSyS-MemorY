@@ -1,0 +1,3 @@
+denial reason=peer_uid_mismatch action=profile session=cross-uid client=test-client space=private project=arbitrary-app peer_uid=0 count=1
+CHILD PASS: authorized memory; SQLite/admin/foreign file denied
+PASS: two real Linux UIDs, token binding and private resources

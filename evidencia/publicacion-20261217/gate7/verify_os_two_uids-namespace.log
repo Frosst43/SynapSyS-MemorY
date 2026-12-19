@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/home/frosst/Documentos/ChatGPT/synapsys memory/develop/scripts/verify_os_two_uids.py", line 75, in <module>
+    if __name__ == '__main__': raise SystemExit(main())
+                                                ~~~~^^
+  File "/home/frosst/Documentos/ChatGPT/synapsys memory/develop/scripts/verify_os_two_uids.py", line 50, in main
+    root = Path(temp); root.chmod(0o710); os.chown(root, -1, gid)
+                                          ~~~~~~~~^^^^^^^^^^^^^^^
+OSError: [Errno 22] Invalid argument: '/tmp/symem-crossuid-8yzqic83'

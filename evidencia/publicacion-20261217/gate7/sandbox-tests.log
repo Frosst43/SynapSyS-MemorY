@@ -1,0 +1,10 @@
+.............................denial reason=context_selection_forbidden action=remember session=qwen-test client=qwen space=privado project=cualquier-proyecto peer_uid=1000 count=1
+..denial reason=session_invalid action=profile session=- client=- space=- project=- peer_uid=1000 count=1
+denial reason=peer_uid_mismatch action=profile session=qwen-test client=opencode space=privado project=proyecto-otro peer_uid=1000 count=1
+...denial reason=peer_uid_mismatch action=profile session=qwen-test client=qwen space=privado project=cualquier-proyecto peer_uid=1000 count=1
+denial reason=peer_uid_mismatch action=remember session=qwen-test client=qwen space=privado project=cualquier-proyecto peer_uid=1000 count=1
+..................
+----------------------------------------------------------------------
+Ran 52 tests in 0.837s
+
+OK
