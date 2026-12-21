@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapsys-memory"
-version = "1.0.0rc12"
+version = "1.0.0rc13"
 description = "Memoria local, independiente y modular para asistentes de IA"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,12 +24,13 @@ Releases = "https://github.com/Frosst43/SynapSyS-MemorY/releases"
 # Floor 1.30: corrige los 7 avisos OSV de mcp 1.28.x (los restantes se
 # corrigieron en 1.30.0). El paquete sigue siendo solo para el extra MCP.
 mcp = ["mcp>=1.30,<2"]
-panel = ["PySide6-Essentials>=6.8,<7"]
+panel = ["PySide6-Essentials>=6.8,<7", "PyYAML>=6,<7"]
 
 [project.scripts]
 synapsys-memory = "synapsys_memory.cli:main"
 synapsys-memory-mcp = "synapsys_memory.mcp_server:main"
 synapsys-memory-connect = "synapsys_memory.portable:main"
+synapsys-memory-desktop = "synapsys_memory.desktop_stdio:main"
 synapsys-memory-pair = "synapsys_memory.pair:main"
 synapsys-memory-harness = "synapsys_memory.harness:main"
 synapsys-memory-harness-gateway = "synapsys_memory.harness_gateway:gateway_main"
@@ -49,6 +50,7 @@ synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integ
 "share/icons/hicolor/512x512/apps" = ["src/synapsys_memory/assets/org.synapsys.MemoryPanel.png"]
 "share/synapsys-memory" = [
     "docs/NOTAS_RC12.md",
+    "docs/NOTAS_RC13.md",
     "examples/systemd/synapsys-memory-broker.service",
     "examples/AGENTS.memory.md",
     "scripts/configure_harness.mjs",

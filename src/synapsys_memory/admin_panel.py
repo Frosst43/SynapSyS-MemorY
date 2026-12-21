@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from .admin_panel_client import PanelClient
 from .store import MemoryConflictError
+from .profile_edit import ProfileError
 
 PAGE = 30
 ROLE = Qt.ItemDataRole.UserRole
@@ -175,6 +176,9 @@ class _Worker(QObject):
             if operation == 'status':
                 mode = self.client.refresh()
                 value = (mode, self.client.error)
+            elif operation == 'desktop_links':
+                from .desktop_links import manage
+                value = manage(self.client, **args)
             elif operation == 'projects':
                 value = []
                 while True:
@@ -184,6 +188,8 @@ class _Worker(QObject):
                         break
             else:
                 value = getattr(self.client, operation)(**args)
+        except ProfileError as exc:
+            self.finished.emit(ticket, operation, None, str(exc))
         except MemoryConflictError:
             self.finished.emit(ticket, operation, None, 'conflict')
         except Exception:
@@ -385,6 +391,10 @@ class AdminPanel(QMainWindow):
             actions.addWidget(widget)
         request_layout.addLayout(actions)
         self.tabs.addTab(requests, 'Solicitudes')
+        from .connection_wizard import Connections
+        self.connections = Connections(self)
+        self.tabs.addTab(self.connections, 'Conexiones')
+        self.connections.status(False)
         self.notice = _label('', 'notice')
         self.notice.setWordWrap(True)
         outer.addWidget(self.notice)
@@ -500,6 +510,7 @@ class AdminPanel(QMainWindow):
         self.mode_label.style().unpolish(self.mode_label)
         self.mode_label.style().polish(self.mode_label)
         self.tabs.setTabEnabled(1, mode == 'online')
+        self.connections.status(mode == 'online')
         if mode == 'error':
             self.notice.setText(_text(reason) or 'No se pudo acceder a Memory.')
         self._controls()
@@ -509,6 +520,9 @@ class AdminPanel(QMainWindow):
         if self._closing or self._latest.get(op) != ticket:
             return
         self._latest.pop(op, None)
+        if op == 'desktop_links':
+            self.connections.complete(value, error)
+            return
         if op == 'review_next':
             self._show_approval(None if error else value)
             return
@@ -657,6 +671,8 @@ class AdminPanel(QMainWindow):
             self._send('review', request_id=item.data(ROLE))
 
     def _tab_changed(self, idx):
+        if idx == 2:
+            self.connections.refresh()
         if idx == 1:
             self._load_requests()
 

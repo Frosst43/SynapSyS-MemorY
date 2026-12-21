@@ -56,8 +56,15 @@ def build(wheel: Path, output: Path) -> Path:
                     raise ValueError("Punto de entrada no válido.")
                 command = root / "usr/bin" / name
                 command.parent.mkdir(parents=True, exist_ok=True)
+                header = "#!/usr/bin/python3\n"
+                if name == "synapsys-memory-desktop":
+                    # Load the sibling package even if the client clears the environment.
+                    # Never import plugins or modules from the client's working directory.
+                    header = ("#!/usr/bin/python3 -IB\nimport sys\nfrom pathlib import Path\n"
+                              "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "
+                              "'lib/python3/dist-packages'))\n")
                 command.write_text(
-                    f"#!/usr/bin/python3\nfrom {module} import {function}\nraise SystemExit({function}())\n",
+                    header + f"from {module} import {function}\nraise SystemExit({function}())\n",
                     encoding="utf-8",
                 )
                 command.chmod(0o755)
@@ -79,7 +86,7 @@ def build(wheel: Path, output: Path) -> Path:
             f"Installed-Size: {installed_size}\n"
             "Depends: python3 (>= 3.11), python3-pyside6.qtcore (>= 6.8), "
             "python3-pyside6.qtgui (>= 6.8), python3-pyside6.qtwidgets (>= 6.8), "
-            "systemd, dbus-user-session\n"
+            "systemd, dbus-user-session, python3-yaml\n"
             "Homepage: https://github.com/Frosst43/SynapSyS-MemorY\n"
             "Description: Memoria local y panel de administracion de SynapSyS\n"
             " Guarda y consulta recuerdos por proyecto en SQLite. El primer arranque\n"

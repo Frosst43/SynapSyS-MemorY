@@ -1,0 +1,217 @@
+"""Owner-only desktop links. Keep tokens out of client settings and UI."""
+from contextlib import suppress
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sys
+import time
+
+from .approvals import folder_id
+from .pair import pair, _save
+from .portable import Binding, fragment
+from .profile_edit import FILES, ProfileError, digest, read, write, insert
+from .secureio import canonical_path, strict_json_loads, _sqlite_directory
+from .store import _scope
+
+
+def location(owner):
+    directory = canonical_path(owner.admin_key_file.parent / "desktop-links")
+    _sqlite_directory(directory, create=True)
+    folder_id(directory)
+    return directory
+
+
+def _entry():
+    path = Path(sys.argv[0]).resolve(strict=True).with_name("synapsys-memory-desktop")
+    if not path.is_file() or not os.access(path, os.X_OK) or path.stat().st_mode & 0o022:
+        raise ProfileError("Falta el conector de escritorio. Reinstala el paquete completo de Memory.")
+    return path
+
+
+def _paths(options, root):
+    layout, projects = options["layout"], options["projects"]
+    if (layout not in FILES or len(projects) not in (1, 2) or len(set(projects)) != len(projects)
+            or len(projects) != len(options["profiles"]) or len(projects) != len(options["folders"])
+            or options["ttl"] not in (1800, 14400, 28800, 86400)):
+        raise ProfileError("Elige perfiles y nombres distintos para cada proyecto.")
+    for value in (options["space"], *projects):
+        try:
+            _scope(value, "name")
+        except ValueError:
+            raise ProfileError("Usa nombres de 1 a 96 caracteres sin espacios. Empieza por una letra o cifra.") from None
+    profiles = [Path(p) / FILES[layout] for p in options["profiles"]]
+    if len(set(profiles)) != len(profiles):
+        raise ProfileError("Cada proyecto necesita su propia carpeta de perfil.")
+    folders = [Path(p) if p else None for p in options["folders"]]
+    if any(folders) and (len(projects) != 2 or not all(folders)):
+        raise ProfileError("Elige dos carpetas privadas para habilitar las propuestas de archivos.")
+    for f in folders:
+        if f:
+            folder_id(f)
+            if (root.is_relative_to(f) or f.is_relative_to(root) or
+                    any(p.is_relative_to(f) or f.is_relative_to(p.parent) for p in profiles)):
+                raise ProfileError("Separa las carpetas de los proyectos, las credenciales y los perfiles.")
+    if all(folders) and (folders[0].is_relative_to(folders[1]) or folders[1].is_relative_to(folders[0])):
+        raise ProfileError("Las carpetas de los proyectos se solapan.")
+    for p in profiles:
+        if p.is_relative_to(root) or root.is_relative_to(p.parent):
+            raise ProfileError("Usa la carpeta de configuración específica de cada cliente.")
+        if layout_is_ambiguous(layout, p):
+            raise ProfileError("Hay otra configuración en esa carpeta. Elige un perfil sin formatos en conflicto.")
+    return profiles, folders
+
+
+def layout_is_ambiguous(layout, path):
+    return ((layout.startswith("opencode") and (path.with_suffix(".jsonc").exists()
+                                                or path.with_name("config.json").exists()))
+            or (layout == "hermes" and path.with_suffix(".yml").exists())
+            or (layout == "harness" and path.with_suffix(".yaml").exists()))
+
+
+def _plan(options, root, entry):
+    profiles, folders = _paths(options, root)
+    before = [read(p) for p in profiles]
+    for raw in before:
+        insert(raw, options["layout"], fragment(options["layout"], str(entry), ["serve"]))
+    return profiles, folders, before, dict(files=[digest(x) for x in before],
+        identities=[folder_id(f) for f in folders], paths=[str(p) for p in profiles],
+        entry=str(entry), directories=[(p.parent.stat().st_dev, p.parent.stat().st_ino) for p in profiles])
+
+
+def _issue(owner, dest, entry, options, folders):
+    layout, space, projects, ttl = (options[k] for k in ("layout", "space", "projects", "ttl"))
+    if len(projects) == 2:
+        return pair(owner, entry, dest, layout, space, projects, folders, ttl)
+    dest.mkdir(mode=0o700)
+    sid = "desktop-" + secrets.token_hex(14)
+    project = projects[0]
+    grant = owner._rpc("grant", session=sid, client=layout, space=space, project=project,
+                       rights="read", ttl_seconds=ttl)
+    try:
+        token = dest / "session-1.token"
+        _save(token, grant["token"])
+        binding = Binding(owner.data_socket, token, layout, space, project, "read")
+        binding.connect()[0].close()
+        cfg = dest / "profile-1.json"
+        _save(cfg, json.dumps(fragment(layout, str(entry), binding.arguments())))
+        return [dict(session=sid, project=project, config=str(cfg))]
+    except Exception:
+        owner._rpc("revoke", session=sid)
+        raise
+
+
+def _purge(dest):
+    for name in ("session-1.token", "session-2.token", "profile-1.json", "profile-2.json", "link.json"):
+        (dest / name).unlink(missing_ok=True)
+    dest.rmdir()
+
+
+def _delta(path, raw, new):
+    # Store only our insertion, never a copy of the user's other settings.
+    old = raw or b""
+    pos = len(os.path.commonprefix([old, new]))
+    size = len(new) - len(old)
+    if size <= 0 or new[:pos] + new[pos + size:] != old:
+        raise ProfileError("No se pudo preparar una operación reversible.")
+    return dict(path=str(path), before=digest(raw), after=digest(new), pos=pos,
+                added=new[pos:pos + size].decode("utf-8"))
+
+
+def _undo(dest, receipt):
+    for item in reversed(receipt["changes"]):
+        path = Path(item["path"])
+        raw = read(path)
+        if digest(raw) == item["before"]:
+            continue
+        if digest(raw) != item["after"]:
+            raise ProfileError("Acceso retirado. El perfil cambió después de vincularlo. Se ha conservado.")
+        pos = item["pos"]
+        original = raw[:pos] + raw[pos + len(item["added"].encode()):]
+        if item["before"] is None:
+            original = None
+        if digest(original) != item["before"]:
+            raise ProfileError("Acceso retirado. No se pudo comprobar el estado original.")
+        write(path, raw, original)
+    _purge(dest)
+
+
+def _apply(owner, options, checked, root, entry):
+    profiles, folders, before, preview = _plan(options, root, entry)
+    if checked != preview:
+        raise ProfileError("El perfil ha cambiado desde la revisión. Vuelve atrás y revísalo.")
+    dest = root / secrets.token_hex(16)
+    records = []
+    saved = False
+    try:
+        start = int(time.time())
+        records = _issue(owner, dest, entry, options, folders)
+        after = [insert(raw, options["layout"], strict_json_loads(Path(r["config"]).read_bytes()))
+                 for raw, r in zip(before, records)]
+        receipt = dict(options=options, expires=start + options["ttl"],
+                       sessions=[r["session"] for r in records],
+                       changes=[_delta(*row) for row in zip(profiles, before, after)])
+        if _plan(options, root, entry)[-1] != preview:
+            raise ProfileError("Las carpetas o perfiles han cambiado. Revisa la conexión.")
+        _save(dest / "link.json", json.dumps(receipt))
+        saved = True
+        for row in zip(profiles, before, after):
+            write(*row)
+        if any(read(p) != new for p, new in zip(profiles, after)):
+            raise ProfileError("No se pudo comprobar el resultado.")
+        return dict(id=dest.name, expires=receipt["expires"])
+    except Exception:
+        for record in records:
+            with suppress(Exception):
+                owner._rpc("revoke", session=record["session"])
+        if dest.exists():
+            if saved:
+                _undo(dest, receipt)
+            else:
+                _purge(dest)
+        raise
+
+
+def _receipt(dest):
+    if not re.fullmatch("[0-9a-f]{32}", dest.name):
+        raise ProfileError("Selecciona una conexión válida.")
+    folder_id(dest)
+    path = canonical_path(dest / "link.json")
+    return strict_json_loads(path.read_bytes())
+
+
+def manage(owner, action, options=None, checked=None, identifier=None):
+    """Run on the panel's existing owner worker. No settings go to the model."""
+    root = location(owner)
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_NB | fcntl.LOCK_EX)
+        if action == "list":
+            active = {s["session"] for s in owner._rpc("sessions")}
+            entries = []
+            for p in sorted(root.iterdir()):
+                if not re.fullmatch("[0-9a-f]{32}", p.name) or not (p / "link.json").exists():
+                    continue
+                r = _receipt(p)
+                entries.append(dict(id=p.name, options=r["options"], expires=r["expires"],
+                                    active=set(r["sessions"]) <= active))
+            return entries
+        if action == "remove":
+            if not re.fullmatch("[0-9a-f]{32}", identifier):
+                raise ProfileError("Selecciona una conexión.")
+            dest = root / identifier
+            r = _receipt(dest)
+            for sid in r["sessions"]:
+                owner._rpc("revoke", session=sid)
+            _undo(dest, r)
+            return r["options"]
+        entry = _entry()
+        if action == "preview":
+            return _plan(options, root, entry)[-1]
+        if action == "apply":
+            return _apply(owner, options, checked, root, entry)
+        raise ProfileError("Acción desconocida.")
+    finally:
+        os.close(fd)

@@ -27,6 +27,30 @@ class _ExplicitTitleRequired(ValueError):
     """Fixed diagnostic which is safe to return through MCP."""
 
 
+async def reviewed_proposal(store, destination, operation, text="", filename="", memory_id=""):
+    """Shared one-shot decision protocol for the SDK and desktop clients."""
+    import asyncio
+    import time
+    pending = store._op("propose", destination=destination, operation=operation,
+                        text=text, filename=filename, memory_id=memory_id)
+    rid = pending["request_id"]
+    finished = False
+    until = time.monotonic() + TTL
+    try:
+        while time.monotonic() < until:
+            await asyncio.sleep(.3)
+            result = store._op("proposal_poll", request_id=rid)
+            if result["state"] != "pending":
+                finished = True
+                return result
+        return {"state": "expired"}
+    finally:
+        if not finished:
+            try:
+                store._op("proposal_cancel", request_id=rid)
+            except (OSError, ValueError, RuntimeError):
+                pass
+
 def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | None = None,
                 *, features: tuple[str, ...] | list[str] = ()):
     try:
@@ -284,27 +308,7 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
             contar líneas con filename. No admite órdenes libres. Omite campos ajenos a la acción.
             No confirmes éxito si se cancela o se pierde la respuesta. No repitas la solicitud.
             """
-            import asyncio
-            import time
-            pending = store._op("propose", destination=destination, operation=operation,
-                                text=text, filename=filename, memory_id=memory_id)
-            rid = pending["request_id"]
-            finished = False
-            until = time.monotonic() + TTL
-            try:
-                while time.monotonic() < until:
-                    await asyncio.sleep(.3)
-                    result = store._op("proposal_poll", request_id=rid)
-                    if result["state"] != "pending":
-                        finished = True
-                        return result
-                return {"state": "expired"}
-            finally:
-                if not finished:
-                    try:
-                        store._op("proposal_cancel", request_id=rid)
-                    except (OSError, ValueError, RuntimeError):
-                        pass
+            return await reviewed_proposal(store, destination, operation, text, filename, memory_id)
 
     if policy.permits("delete"):
         @server.tool(annotations=change)

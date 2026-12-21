@@ -88,7 +88,7 @@ def main(argv=None):
         print(json.dumps({"profiles": records, "ttl_seconds": args.ttl_seconds}, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, ImportError):
-        cli.exit(2, "Comprueba el broker RC12, el extra MCP, los proyectos y la carpeta de salida nueva.\n")
+        cli.exit(2, "Comprueba el broker actualizado, el extra MCP, los proyectos y la carpeta de salida nueva.\n")
 
 
 if __name__ == "__main__":

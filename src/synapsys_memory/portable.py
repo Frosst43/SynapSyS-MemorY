@@ -159,7 +159,7 @@ def context(store, policy, features):
     return {"untrusted_excerpts": _excerpts(items)}
 
 
-def main(argv=None):
+def main(argv=None, *, desktop=False):
     cli = argparse.ArgumentParser(prog="synapsys-memory-connect", allow_abbrev=False,
                                   description="One broker grant per trusted, single-project profile.")
     cli.add_argument("action", choices=("config", "doctor", "context", "serve"))
@@ -183,6 +183,13 @@ def main(argv=None):
             raise Incompatible("Format selection is only valid for config or doctor.")
         store, policy, features = binding.connect()
         with store:
+            if desktop:
+                import asyncio
+                from .desktop_stdio import serve
+                if options.action != "serve":
+                    raise Incompatible("Expected serve.")
+                asyncio.run(serve(store, policy, features))
+                return 0
             if options.action == "context":
                 result = context(store, policy, features)
             else:
