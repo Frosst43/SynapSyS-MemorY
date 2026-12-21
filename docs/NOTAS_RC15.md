@@ -7,7 +7,7 @@ Candidata local de evaluación. [Instalación, interruptores, privacidad y sesio
 3. En otro asistente abre un chat nuevo y escribe solo «continúa». Comprueba las tres referencias. La respuesta debe presentar el estado sin ejecutar acciones.
 4. Si el cliente no consulta el relevo, pide «Usa memory_resume». Si no hay relevo, aporta contexto. Apagar el interruptor retira el acceso sin borrar los datos.
 
-**Un relevo general compartido.** Todos los perfiles conectados a la memoria general pueden leerlo y añadir otro. Se usa el último resumen válido de relevo si encabeza la lista de resúmenes vigentes. Una nota normal no lo desplaza. Un resumen ajeno o inválido en primer lugar impide la recuperación. Repetir un relevo antiguo idéntico no lo vuelve a situar en cabeza. Comprueba el indicador current. Los recuerdos anteriores siguen disponibles como notas y eliminar el último puede hacer visible el anterior.
+**Un relevo general compartido.** Todos los perfiles conectados a la memoria general pueden leerlo y añadir otro. Se usa el último resumen válido de relevo si encabeza la lista de resúmenes vigentes. Una nota normal no lo desplaza. Un resumen ajeno o inválido en primer lugar impide la recuperación. Repetir un relevo antiguo idéntico no lo vuelve a situar en cabeza. Comprueba el indicador current. Cada nuevo relevo retira el anterior. Si el último caduca o se elimina, pide contexto para continuar.
 
 En el modo manual, pide el relevo al asistente. El conector no vigila conversaciones, no guarda el historial al cerrar y no selecciona el proyecto por carpeta. La herramienta de escritura está disponible para el asistente autorizado y la petición explícita es una instrucción al modelo, no una confirmación técnica. No incluyas secretos ni información privada. Si trabajas en proyectos distintos, utiliza **Por proyecto** con perfiles separados. Este modo mantiene sus permisos y su propia recuperación con memory_context.
 
@@ -45,7 +45,7 @@ La restauración requiere el servicio actualizado y una base legible o ausente. 
 
 ## Instalar, actualizar y desinstalar en Linux
 
-Esta revisión Debian es **1.0.0~rc15-2**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
+Esta revisión Debian es **1.0.0~rc15-3**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
 
 ### Actualizar
 
@@ -76,3 +76,16 @@ En los conectores de escritorio la identidad viene del permiso del servicio y de
 Con un único perfil de proyecto el acceso sigue siendo de lectura. Cancelar, dejar pasar el plazo de 45 segundos o retirar el vínculo antes de ejecutar impide la operación. La elección de herramienta depende del cliente y de la IA. La autorización se aplica en el servicio de Memory y no gobierna herramientas externas del cliente.
 
 **English.** Use a separate desktop profile per private project. Ask for memory_context to check its assigned scope. In a linked pair, memory_project_note asks you to choose the destination with no default. If policy allows, memory_linked_recall requests one approved search of the linked project. Keep the panel open to respond. Chats that share a profile also share its project.
+
+## Vigencia de los recuerdos
+
+Para guardar dos alternativas del mismo asunto, usa el mismo título y tipo en el mismo espacio y proyecto. Por ejemplo, guarda una decisión titulada «Formato de entrega» con el texto «PDF» y otra con «CSV». Memory aparta ambas de las consultas. Abre **Vigencia**, compara los textos y pulsa **Usar esta versión…**. Comprueba el proyecto y confirma. Si cancelas, las dos siguen pendientes. Si las alternativas cambiaron, actualiza la lista antes de elegir.
+
+- La regla compara decisiones con decisiones y preferencias con preferencias. Ignora mayúsculas y diferencias de espaciado en los títulos. No interpreta sinónimos ni contradicciones en texto libre. Los perfiles generales comparten un solo ámbito.
+- Al usar la herramienta `memory_remember` indica `kind=decision` o `kind=preference` y un título estable. Una nota ordinaria no activa esta comparación. Una corrección con `memory_update` cambia el contenido en el mismo registro. La auditoría conserva la revisión, sin copiar el texto anterior.
+- En **Recuerdos → Retirar…** puedes sacar una nota de las consultas conservándola en **Vigencia**. Repetir un registro retirado no lo reactiva. Borrar uno no promueve a otro. La elección mantiene el vencimiento original. Puedes borrar una versión del historial con confirmación. Las copias anteriores podrían conservarla.
+- La revisión de versiones corresponde al propietario con el servicio actualizado. Al abrir la base con el motor nuevo o restaurar una copia anterior se clasifican los registros que todavía existan. Haz una copia antes de actualizar y evita mezclar versiones del servicio. Los chats abiertos pueden conservar contenido ya leído.
+
+### Reviewing conflicting memories
+
+Use the same title for decisions or preferences about the same topic in the same project and space. Conflicting entries stay out of retrieval until the owner selects one under **Vigencia → Usar esta versión…**. Matching ignores case and whitespace differences in titles. Free text is not interpreted. Retiring a memory keeps it available for owner review. Deleting the latest handoff does not bring back an earlier one.

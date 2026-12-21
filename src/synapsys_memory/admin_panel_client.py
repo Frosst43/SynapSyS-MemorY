@@ -178,6 +178,9 @@ class PanelClient:
         return self._online("panel_forget", space=space, project=project, uid=uid,
                             expected_revision=expected_revision)
 
+    def validity(self, command, **args):
+        return self._online("panel_validity", command=command, **args)
+
     def backups(self, command, **args):
         return self._online("panel_backups", command=command, **args)
 

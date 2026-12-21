@@ -97,7 +97,7 @@ class General(unittest.TestCase):
         self.invoke(client, "memory_handoff", **dict(data, next_step="otro"))
         self.assertFalse(self.invoke(client, "memory_handoff", **data)["current"])
         self.assertEqual(self.invoke(client)["untrusted_handoff"]["next_step"], "otro")
-        self.assertEqual(len(client.list_recent()), 2)
+        self.assertEqual(len(client.list_recent()), 1)
 
     def test_handoff_scope_and_strict_fields(self):
         client = self.handoff_client(0)

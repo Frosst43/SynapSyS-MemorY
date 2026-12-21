@@ -60,9 +60,11 @@ def catalog(features, *, general=False, automatic=False):
                 "Extractos generales recientes para una revisión manual. Para continuar usa memory_resume.")
         result["memory_remember"] = dict(name="memory_remember",
             description="Guarda una nota en la memoria general compartida cuando lo pida el usuario. "
-                        "No guardes secretos ni información privada de proyectos.",
+                        "Usa kind decision o preference con un título estable para el mismo asunto. "
+                        "Si current es falso pide revisar Vigencia. No guardes secretos ni datos privados.",
             inputSchema=dict(type="object", required=["body"], additionalProperties=False,
-                             properties={"body": {"type": "string"}, "title": {"type": "string"}}))
+                             properties={"body": {"type": "string"}, "title": {"type": "string"},
+                                         "kind": {"type": "string", "enum": ["fact", "decision", "preference"]}}))
     return result
 
 
@@ -80,6 +82,9 @@ async def call(store, tools, params, *, binding=None):
             raise ValueError
         if "enum" in field and value not in field["enum"]:
             raise ValueError
+    if (name == "memory_remember" and args.get("kind") in ("decision", "preference")
+            and not args.get("title", "").strip()):
+        raise ValueError("Indica un título para el asunto")
     if name == "memory_project_note":
         return await reviewed_proposal(store, "", "choose_note", text=args["text"])
     if name == "memory_linked_recall":

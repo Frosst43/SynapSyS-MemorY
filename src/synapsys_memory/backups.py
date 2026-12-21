@@ -14,8 +14,10 @@ from .store import MemoryStore, SCHEMA_VERSION
 
 KEEP = {"daily": 7, "manual": 5, "undo": 3, "install": 3}
 NAME = re.compile(r"(\d{19})-(daily|manual|undo|install)-([a-f0-9]{64})\.sqlite3")
-FIELDS = ("row_id,uid,space,project,kind,title,body,tags_json,source,importance,"
+OLD_FIELDS = ("row_id,uid,space,project,kind,title,body,tags_json,source,importance,"
           "created_ms,updated_ms,expires_ms,fingerprint,revision")
+OLD_SCHEMA = f"CREATE TABLE snapshot({OLD_FIELDS}, PRIMARY KEY(row_id), UNIQUE(uid))"
+FIELDS = OLD_FIELDS + ",topic,standing,prior_expiry"
 SCHEMA = f"CREATE TABLE snapshot({FIELDS}, PRIMARY KEY(row_id), UNIQUE(uid))"
 INSERT = "(" + ",".join("?" for _ in FIELDS.split(",")) + ")"
 DAY = 86400
@@ -39,7 +41,7 @@ def _digest(path):
 def _inspect(db):
     if (db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
             or db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL").fetchmany(2)
-            != [(SCHEMA,)]
+            not in ([(SCHEMA,)], [(OLD_SCHEMA,)])
             or db.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",)):
         raise ValueError("Invalid snapshot")
     return db.execute("SELECT count(*) FROM snapshot").fetchone()[0]
@@ -61,6 +63,12 @@ def _room(root, size):
         raise OSError("Insufficient disk space")
 
 
+def _rows(db, table):
+    cols = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+    fields = FIELDS if "standing" in cols else OLD_FIELDS + ",NULL,'active',NULL"
+    return db.execute(f"SELECT {fields} FROM {table}")
+
+
 def _apply(live, saved):
     # Rebuild the live FTS index through the normal triggers. Keep the local audit
     # trail and advance revisions so a pre-restore editor cannot overwrite a row.
@@ -72,11 +80,13 @@ def _apply(live, saved):
                     SELECT uid,max(revision) AS rev FROM memory_events GROUP BY uid""")
     live.execute("CREATE UNIQUE INDEX restore_uid ON restore_versions(uid)")
     live.executemany(f"INSERT INTO memories({FIELDS}) VALUES {INSERT}",
-                     saved.execute(f"SELECT {FIELDS} FROM snapshot"))
+                     _rows(saved, "snapshot"))
     live.execute("""UPDATE memories SET revision=max(revision,coalesce(
                     (SELECT rev FROM restore_versions WHERE uid=memories.uid),0))+1""")
     live.execute("""INSERT INTO memory_events(uid,space,project,action,revision,actor,occurred_ms)
                     SELECT uid,space,project,'create',revision,'panel-restore',? FROM memories""", (now,))
+    from .validity import prepare
+    prepare(live, now)
     live.execute("INSERT INTO memory_fts(memory_fts,rank) VALUES('integrity-check',1)")
     if live.execute("PRAGMA quick_check(1)").fetchone()[0] != "ok":
         raise RuntimeError("Restore integrity failed")
@@ -132,7 +142,7 @@ class Backups:
                 out.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
                 out.execute(SCHEMA)
                 out.executemany(f"INSERT INTO snapshot VALUES {INSERT}",
-                                live.execute(f"SELECT {FIELDS} FROM memories"))
+                                _rows(live, "memories"))
                 out.commit()
                 _inspect(out)
             name = f"{time.time_ns()}-{kind}-{_digest(stage)}.sqlite3"

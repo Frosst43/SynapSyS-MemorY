@@ -116,6 +116,32 @@ class AdminPanelTests(unittest.TestCase):
         self.wait(lambda: self.client.closed and not self.panel._thread.isRunning())
         self.app.processEvents()
 
+    def test_validity_refresh_does_not_request_a_stale_alternative(self):
+        rows = [dict(_memory('a', i), status='conflict') for i in range(2)]
+        calls = []
+
+        def history(command, **args):
+            calls.append(command)
+            if command == 'list':
+                return dict(rows=rows.copy(), more=False)
+            if command == 'resolve':
+                rows.pop(0)
+                rows[0]['status'] = 'superseded'
+                return True
+            return dict(status=rows[0]['status'], body='ejemplo', source='fixture',
+                        stamp='example', others=1)
+
+        self.client.validity = history
+        tab = self.panel.validity
+        self.panel.tabs.setCurrentWidget(tab)
+        self.wait(lambda: tab.resolve.isEnabled())
+        with patch.object(self.panel, '_confirm', return_value=True):
+            tab.resolve.click()
+        self.wait(lambda: tab.detail and tab.detail['status'] == 'superseded')
+        self.assertEqual(calls, ['list', 'detail', 'resolve', 'list', 'detail'])
+        self.assertEqual(tab.listing.count(), 1)
+        self.assertFalse(tab.resolve.isEnabled())
+
     def select_record(self):
         self.panel.memory_list.setCurrentRow(0)
         self.wait(lambda: self.panel._record is not None)

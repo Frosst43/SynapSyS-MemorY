@@ -8,6 +8,8 @@ SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recu
 
 **Continuidad.** Puedes activar el autoguardado por perfil y cerrar la ventana con el servicio en marcha. En modo manual pide guardar un relevo compartido con la decisión, el trabajo realizado y el siguiente paso. Abre un chat nuevo en otro asistente conectado y escribe «continúa». La recuperación depende del cliente y del modelo. El relevo general queda visible para todos los perfiles activados. [Límites y prueba](docs/NOTAS_RC15.md).
 
+**[Vigencia](docs/NOTAS_RC15.md#vigencia-de-los-recuerdos).** Cuando hay dos decisiones distintas con el mismo título en un proyecto, puedes compararlas y elegir cuál seguir. Hasta entonces, ambas quedan fuera de las consultas.
+
 **Copias locales.** En el panel puedes activar una copia diaria, crear otra manual y restaurar todos los proyectos con confirmación y copia previa. [Privacidad, límites y restauración](docs/NOTAS_RC15.md#copias-y-restauración).
 
 **Opciones avanzadas.** Abre **Por proyecto** en el panel para vincular uno o dos perfiles sin usar la terminal. Dos perfiles enlazados pueden solicitar acciones con autorización individual. Pueden proponer notas, correcciones, ediciones de texto y recuentos de líneas en el otro proyecto. [Proyecto de cada conversación y elección del destino](docs/NOTAS_RC15.md#el-proyecto-de-cada-conversación).

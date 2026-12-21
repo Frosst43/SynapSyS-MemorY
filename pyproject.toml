@@ -60,3 +60,5 @@ synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integ
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["synapsys_memory", "synapsys_memory.*"]
+exclude = ["*.tests", "*.tests.*", "*.fixtures", "*.fixtures.*"]

@@ -21,6 +21,8 @@ from contextlib import contextmanager, closing
 
 from .secureio import canonical_path, reserve_private, _private_stat, _sqlite_directory, read_private, strict_json_loads
 
+from . import validity
+
 SCHEMA_VERSION = 2
 # Vocabulario de sinónimos explícitos del propietario (sección 8.2 del relevo):
 # archivo privado junto a la base, sin IA, aplicado de forma determinista al
@@ -322,7 +324,8 @@ def read_approved_bodies(path: str | Path, *, space: str, project: str,
         db.row_factory = sqlite3.Row
         db.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
         db.execute("PRAGMA query_only=ON")
-        if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+        if (db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
+                or not any(r[1] == "standing" for r in db.execute("PRAGMA table_info(memories)"))):
             raise RuntimeError("Initialize/migrate the database with normal broker operations first")
         params = (" OR ".join(phrases), space, project, _now_ms(), *phrases, limit)
         rows = db.execute(sql, params).fetchall()
@@ -377,6 +380,7 @@ class MemoryStore:
                 with self._transaction():
                     self._create_schema()
                     self._migrate()
+                    validity.prepare(self._db, _now_ms())
         except BaseException:
             self._db.close()  # No filtrar descriptores si falla el inicio o migracion.
             raise
@@ -556,6 +560,7 @@ class MemoryStore:
         if type(importance) is not int or not 1 <= importance <= 5:
             raise ValueError("importance debe estar entre 1 y 5")
         normalized_tags = _tags(tags)
+        topic = validity.topic(kind, title, normalized_tags)
         now = _now_ms()
         fingerprint = self._fingerprint(kind, title, body)
         uid = str(uuid4())
@@ -563,27 +568,43 @@ class MemoryStore:
             # Una expiracion no impide volver a guardar explicitamente el mismo dato.
             self._db.execute("""
                 DELETE FROM memories WHERE space=? AND project=? AND fingerprint=?
-                    AND expires_ms IS NOT NULL AND expires_ms <= ?
+                    AND standing='active' AND expires_ms IS NOT NULL AND expires_ms <= ?
             """, (self.space, self.project, fingerprint, now))
+            if topic and topic != validity.HANDOFF:
+                same = self._db.execute("""SELECT * FROM memories WHERE space=? AND project=?
+                    AND topic=? AND body=? AND (standing<>'active' OR expires_ms IS NULL OR expires_ms>?)
+                    ORDER BY (standing='active') DESC,row_id DESC LIMIT 1""",
+                    (self.space, self.project, topic, body, now)).fetchone()
+                if same:
+                    return self._receipt(same, False)
             # INSERT OR IGNORE hace la deduplicacion atomica incluso entre procesos.
             cursor = self._db.execute("""
                 INSERT OR IGNORE INTO memories(
                     uid, space, project, kind, title, body, tags_json, source,
-                    importance, created_ms, updated_ms, expires_ms, fingerprint
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    importance, created_ms, updated_ms, expires_ms, fingerprint, topic
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 uid, self.space, self.project, kind, title, body,
                 json.dumps(normalized_tags, ensure_ascii=False), source,
-                importance, now, now, _expiry(ttl_days, now), fingerprint,
+                importance, now, now, _expiry(ttl_days, now), fingerprint, topic,
             ))
             created = cursor.rowcount == 1
             if created:
                 self._audit(uid, "create", 1)
-            actual = self.get(uid) if created else _public(self._db.execute(
+                validity.reconcile(self._db, self.space, self.project, topic, now, newest=uid)
+            row = self._db.execute(
                 "SELECT * FROM memories WHERE space=? AND project=? AND fingerprint=?",
                 (self.space, self.project, fingerprint),
-            ).fetchone())
-            return {"created": created, "memory": actual}
+            ).fetchone()
+            return self._receipt(row, created)
+
+    @staticmethod
+    def _receipt(row, created):
+        if row["standing"] != "active":
+            return {"created": created, "current": False, "status": row["standing"],
+                    "memory": {"id": row["uid"], "revision": row["revision"]},
+                    "guidance": "Sin vigencia. No uses esta nota como decisión. Revisa Vigencia en el panel."}
+        return {"created": created, "memory": _public(row)}
 
     def get(self, uid: str) -> dict[str, Any] | None:
         uid = _text(uid, "id", 100)
@@ -649,15 +670,21 @@ class MemoryStore:
                 title = current["title"]
             tags_json = json.dumps(_tags(tags) if tags is not None else current["tags"], ensure_ascii=False)
             fingerprint = self._fingerprint(current["kind"], title, body)
+            key = validity.topic(current["kind"], title, json.loads(tags_json))
+            if key and key != validity.HANDOFF and self._db.execute("""
+                    SELECT 1 FROM memories WHERE space=? AND project=? AND topic=? AND uid<>?
+                    AND (standing='conflict' OR (standing='active' AND (expires_ms IS NULL OR expires_ms>?)))
+                    LIMIT 1""", (self.space, self.project, key, uid, _now_ms())).fetchone():
+                raise MemoryConflictError("Ya existe una alternativa para este título")
             try:
                 self._db.execute("""
                     UPDATE memories SET body=?, title=?, tags_json=?, importance=?,
-                        updated_ms=?, fingerprint=?, revision=revision+1
+                        updated_ms=?, fingerprint=?, topic=?, revision=revision+1
                     WHERE uid=? AND space=? AND project=? AND revision=?
                 """, (
                     body, title, tags_json,
                     current["importance"] if importance is None else importance,
-                    max(_now_ms(), current["updated_ms"] + 1), fingerprint, uid, self.space, self.project,
+                    max(_now_ms(), current["updated_ms"] + 1), fingerprint, key, uid, self.space, self.project,
                     current["revision"],
                 ))
                 if self._db.execute("SELECT changes()").fetchone()[0] != 1:
@@ -665,6 +692,8 @@ class MemoryStore:
             except sqlite3.IntegrityError as error:
                 raise ValueError("Ya existe una memoria identica en este espacio") from error
             self._audit(uid, "update", current["revision"] + 1)
+            if key == validity.HANDOFF:
+                validity.reconcile(self._db, self.space, self.project, key, _now_ms(), newest=uid)
             return self.get(uid)
 
     def list_recent(self, *, limit: int = 20, kind: str | None = None) -> list[dict[str, Any]]:

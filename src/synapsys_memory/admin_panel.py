@@ -387,6 +387,8 @@ class AdminPanel(QMainWindow):
             footer.addWidget(widget)
         footer.addStretch()
         self.delete = _button('Borrar recuerdo…', 'deleteMemory', self._forget)
+        self.archive = _button('Retirar…', 'archiveMemory', self._archive)
+        footer.addWidget(self.archive)
         footer.addWidget(self.delete)
         layout.addLayout(footer)
         self.tabs.addTab(memory, 'Recuerdos')
@@ -416,6 +418,9 @@ class AdminPanel(QMainWindow):
             from .installation_panel import Installation
             self.installation = Installation(self)
             self.tabs.addTab(self.installation, 'Instalación')
+        from .validity_panel import ValidityPanel
+        self.validity = ValidityPanel(self)
+        self.tabs.addTab(self.validity, 'Vigencia')
         self.connections.status(False)
         self.notice = _label('', 'notice')
         self.notice.setWordWrap(True)
@@ -519,6 +524,7 @@ class AdminPanel(QMainWindow):
         self.start_button.setVisible(self.allow_start and self.mode == 'offline')
         self.start_button.setEnabled(self._starter is None)
         self.delete.setEnabled(active and self._record is not None)
+        self.archive.setEnabled(active and self._record is not None and not self.validity.pending)
         state = self._review['state'] if self._review else None
         self.approve.setEnabled(active and state == 'pending')
         self.deny.setEnabled(active and state == 'pending')
@@ -538,6 +544,7 @@ class AdminPanel(QMainWindow):
         self.connections.status(mode == 'online')
         self.quick.status(mode == 'online')
         self.backups.status(mode == 'online')
+        self.validity.status(mode == 'online')
         if self.installation:
             self.installation.check(mode == 'online')
         if mode == 'error':
@@ -554,6 +561,10 @@ class AdminPanel(QMainWindow):
             return
         if op == 'package_action':
             self.installation.complete(value, error)
+            return
+        if op == 'validity':
+            self.validity.complete(value, error)
+            self._controls()
             return
         if op == 'backups':
             self.backups.complete(value, error)
@@ -712,6 +723,8 @@ class AdminPanel(QMainWindow):
             self._send('review', request_id=item.data(ROLE))
 
     def _tab_changed(self, idx):
+        if self.tabs.widget(idx) is self.validity:
+            self.validity.refresh()
         if self.tabs.widget(idx) is self.backups:
             self.backups.refresh()
         if idx == 2:
@@ -742,6 +755,20 @@ class AdminPanel(QMainWindow):
         box.setEscapeButton(cancel)
         box.exec()
         return box.clickedButton() is button
+
+    def _archive(self):
+        row = self._record
+        if self.mode != 'online' or self._busy or row is None or self.validity.pending:
+            return
+        summary = (f"¿Retirar «{_text(row['title'])}» de {_text(row['space'])} / {_scope_name(row['project'])}? "
+                   "Se conservará en Vigencia y dejará de aparecer en las consultas de la IA. "
+                   "Retirarlo no recuperará ninguna versión anterior.")
+        if (self._confirm('Retirar de las consultas', summary, 'Retirar') and self._record is row
+                and self.mode == 'online' and not self.validity.pending):
+            self._busy = True
+            self._reset_record()
+            self.validity.send('archive', space=row['space'], project=row['project'],
+                               uid=row['id'], revision=row['revision'])
 
     def _forget(self):
         row = self._record

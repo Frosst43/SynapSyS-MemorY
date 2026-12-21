@@ -78,7 +78,7 @@ def _audit_action(action, vocabulary=ALLOWED_ARGS):
 # Vocabulario de acciones del canal de administración, separado del de datos.
 ADMIN_ACTIONS = frozenset({
     *approvals.ADMIN,
-    "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups",
+    "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups", "panel_validity",
     "cross_query_list", "cross_query_show", "cross_query_approve",
     "cross_query_deny", "cross_query_cancel", "capabilities",
     "grant", "switch", "revoke", "sessions", "denials",
@@ -509,7 +509,7 @@ class BrokerDaemon:
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Invalid owner fields")
                 return self._reviews.admin(action, args)
-            if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups"):
+            if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups", "panel_validity"):
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Solicitud de panel no valida")
                 return self._panel(action, args)
@@ -620,6 +620,9 @@ class BrokerDaemon:
             if args:
                 raise ValueError("Estado no admite argumentos")
             return {"version": 1}
+        if action == "panel_validity":
+            from .validity import manage
+            return manage(self.db, **args)
         if action == "panel_backups":
             return self._backups.run(**args)
         reader = AdminReader(self.db)

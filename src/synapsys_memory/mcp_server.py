@@ -148,6 +148,8 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
             Usa kind=decision para una decisión, task para una tarea y summary para un resumen.
             Conserva el id y la revision del resultado. Si created es false, el recuerdo ya existía.
             Una corrección corresponde a memory_update sobre el id original.
+            Repite el título para el mismo asunto. Si current es falso, no uses esa versión
+            como vigente y pide al usuario que revise Vigencia en el panel.
             """
             policy.require("create")
             saved = store.remember(body, title=title, kind=kind, importance=importance,
