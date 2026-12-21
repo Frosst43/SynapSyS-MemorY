@@ -26,6 +26,7 @@ from .admin_reader import AdminReader
 from .cross_query import CrossQueryPolicy, CrossQueryQueue
 from .denial_audit import MAX_DENIALS, DenialTrail
 from .policy import ConnectorPolicy
+from . import approvals
 from .secureio import strict_json_loads
 from .store import MemoryStore, MemoryConflictError, _scope, read_approved_bodies
 
@@ -41,6 +42,7 @@ MAX_HANDLERS = 32
 FEATURE_UPDATE_PRESERVE_TITLE = "update-preserve-title"
 
 RIGHTS_BY_ACTION = {
+    **{op: frozenset({"read"}) for op in approvals.DATA},
     "remember": frozenset({"write", "create"}),
     "update": frozenset({"write", "update"}),
     "forget": frozenset({"delete"}),
@@ -52,6 +54,7 @@ RIGHTS_BY_ACTION = {
 
 
 ALLOWED_ARGS = {
+    **approvals.DATA,
     "profile": set(), "stats": set(), "context": set(),
     "remember": {"body", "title", "kind", "importance", "tags", "ttl_days"},
     "recall": {"query", "limit", "max_chars"}, "recent": {"limit", "kind"},
@@ -72,6 +75,7 @@ def _audit_action(action, vocabulary=ALLOWED_ARGS):
 
 # Vocabulario de acciones del canal de administración, separado del de datos.
 ADMIN_ACTIONS = frozenset({
+    *approvals.ADMIN,
     "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget",
     "cross_query_list", "cross_query_show", "cross_query_approve",
     "cross_query_deny", "cross_query_cancel", "capabilities",
@@ -340,6 +344,7 @@ class BrokerDaemon:
         self._denials = DenialTrail()
         self._sessions: dict[str, dict] = {}
         self._tokens: dict[bytes, str] = {}
+        self._reviews = approvals.Reviews(self._sessions, self.db)
         self._cross = CrossQueryQueue(cross_query_policy)
         self._owned_sockets: dict[Path, tuple[int, int]] = {}
         self._serving: set[_Server] = set()
@@ -428,6 +433,7 @@ class BrokerDaemon:
                 store.close()
             self._stores.clear()
             self._sessions.clear()
+            self._reviews.prune()
             self._tokens.clear()
             self._cross.clear()
 
@@ -437,6 +443,7 @@ class BrokerDaemon:
                 self._tokens.pop(grant["token_hash"], None)
                 del self._sessions[session]
         self._cross.prune(self._sessions)
+        self._reviews.prune()
 
     def __enter__(self) -> "BrokerDaemon":
         self.start()
@@ -495,6 +502,10 @@ class BrokerDaemon:
                                      action=_audit_action(action, ADMIN_ACTIONS))
                 raise PermissionError("Broker stopping")
             self._prune_sessions()
+            if action in approvals.ADMIN:
+                if set(msg) != {"admin_key", "action", "args"}:
+                    raise ValueError("Invalid owner fields")
+                return self._reviews.admin(action, args)
             if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget"):
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Solicitud de panel no valida")
@@ -670,6 +681,11 @@ class BrokerDaemon:
                 profile["features"] = ["project-context"] if "read" in grant["rights"] else []
                 if RIGHTS_BY_ACTION["update"] & grant["rights"]:
                     profile["features"].append(FEATURE_UPDATE_PRESERVE_TITLE)
+                pair = self._reviews.links.get(session)
+                if (pair is not None and pair.origin is grant
+                        and self._sessions.get(pair.target) is pair.destination
+                        and not _expired(pair.destination)):
+                    profile["features"].append(approvals.FEATURE)
                 return profile
             if action not in RIGHTS_BY_ACTION:
                 self._denials.record("action_not_allowed",
@@ -679,6 +695,17 @@ class BrokerDaemon:
                 self._denials.record("right_not_granted",
                                      action=_audit_action(action), **scope)
                 raise PermissionError("Permiso no concedido")
+            if action in approvals.DATA:
+                if set(msg) != {"token", "action", "args"}:
+                    raise ValueError("Invalid proposal fields")
+                pair = self._reviews.links.get(session)
+                if (pair is None or pair.origin is not grant
+                        or self._sessions.get(pair.target) is not pair.destination
+                        or _expired(pair.destination)):
+                    self._reviews.links.pop(session, None)
+                    self._reviews.pending.pop(session, None)
+                    raise PermissionError("Vínculo de revisión no disponible")
+                return self._reviews.client(session, action, args)
             if action in ("cross_query_request", "cross_query_request_multi",
                           "cross_query_collect"):
                 # MQ-01: los rechazos de validación de la superficie de datos

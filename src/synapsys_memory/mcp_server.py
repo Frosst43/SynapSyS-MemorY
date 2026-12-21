@@ -8,6 +8,7 @@ no es una frontera de autenticacion multiusuario.
 import logging
 import os
 
+from .approvals import FEATURE, TTL
 from .policy import ConnectorPolicy
 from .broker import ALLOWED_ARGS, FEATURE_UPDATE_PRESERVE_TITLE, BrokerClient
 from .cross_query import MAX_SUGGESTIONS, extracts_text
@@ -46,6 +47,8 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
                 if action in ("cross_query_request", "cross_query_collect"):
                     raise ValueError("Solicitud no valida")
                 raise PermissionError("Campos no permitidos para la herramienta")
+            if action == "propose" and any(type(v) is not str for v in arguments.values()):
+                raise ValueError("Invalid proposal")
             if action == "cross_query_request":
                 if (type(arguments.get("source_project")) is not str
                         or type(arguments.get("query")) is not str
@@ -97,6 +100,10 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
                          "abre solo ese resumen con memory_get antes de responder.")
     if policy.permits("create") or policy.permits("update") or policy.permits("delete"):
         guide.append("Modifica recuerdos únicamente por petición explícita y confirma el resultado de la operación.")
+    reviewed = FEATURE in features and isinstance(store, BrokerClient) and policy.rights == {"read"}
+    if reviewed:
+        guide.append("Para otro proyecto usa memory_propose. Requiere una decisión en el panel. "
+                     "No uses herramientas de archivos o terminal para eludirla. No reintentes una escritura.")
     server = StrictMemoryMCP("SynapSyS-MemorY", instructions=" ".join(guide))
     # MCP clients can use these hints for presentation. Authorization still
     # belongs to the broker; collecting an approved cross-query consumes it.
@@ -265,6 +272,39 @@ def make_server(store: MemoryStore | BrokerClient, policy: ConnectorPolicy | Non
             """
             policy.require("read")
             return extracts_text(store.cross_query_collect(request_id))
+
+    if reviewed:
+        @server.tool(annotations=change)
+        async def memory_propose(destination: str, operation: str, text: str = "",
+                                 filename: str = "", memory_id: str = "") -> dict:
+            """Solicita una única acción en el proyecto vinculado. Espera al propietario en el panel.
+
+            note crea una nota con text. update corrige un recuerdo con memory_id y text.
+            edit sustituye un archivo de texto privado con filename y text. count_lines solicita
+            contar líneas con filename. No admite órdenes libres. Omite campos ajenos a la acción.
+            No confirmes éxito si se cancela o se pierde la respuesta. No repitas la solicitud.
+            """
+            import asyncio
+            import time
+            pending = store._op("propose", destination=destination, operation=operation,
+                                text=text, filename=filename, memory_id=memory_id)
+            rid = pending["request_id"]
+            finished = False
+            until = time.monotonic() + TTL
+            try:
+                while time.monotonic() < until:
+                    await asyncio.sleep(.3)
+                    result = store._op("proposal_poll", request_id=rid)
+                    if result["state"] != "pending":
+                        finished = True
+                        return result
+                return {"state": "expired"}
+            finally:
+                if not finished:
+                    try:
+                        store._op("proposal_cancel", request_id=rid)
+                    except (OSError, ValueError, RuntimeError):
+                        pass
 
     if policy.permits("delete"):
         @server.tool(annotations=change)

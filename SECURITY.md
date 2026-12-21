@@ -1,5 +1,7 @@
 # Seguridad de SynapSyS-MemorY
 
+[RC12 · Confirmaciones entre proyectos](docs/NOTAS_RC12.md) incorpora propuestas de un solo uso, con dos sesiones de lectura y aprobación desde el panel del propietario. El control se limita a Memory. La revisión independiente sigue pendiente.
+
 [RC11 · Conexión portátil por MCP](docs/NOTAS_RC11.md) usa una concesión privada por perfil de un solo proyecto. Las instrucciones y descargas de RC10 corresponden a la candidata anterior. La revisión independiente para el uso diario de RC11 sigue pendiente.
 
 RC10 es una versión preliminar. Evalúala en un entorno separado con proyectos ficticios. La validación independiente para uso diario sigue pendiente.

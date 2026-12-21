@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import sys
+import time
 import unicodedata
 
 from PySide6.QtCore import QObject, QProcess, QThread, QTimer, Qt, Signal, Slot
@@ -304,6 +305,11 @@ class AdminPanel(QMainWindow):
         self._thread.finished.connect(self._worker.deleteLater)
         self._thread.finished.connect(self.close)
         self._thread.start()
+        self._approval = None
+        self._review_timer = QTimer(self)
+        self._review_timer.timeout.connect(self._check_review)
+        if poll_ms > 0:
+            self._review_timer.start(800)
         self._poll = QTimer(self)
         self._poll.timeout.connect(self._poll_status)
         if poll_ms > 0:
@@ -409,6 +415,39 @@ class AdminPanel(QMainWindow):
             self._latest[op] = self._counter
             self.dispatch.emit(self._counter, op, args)
 
+    def _check_review(self):
+        if (self.mode == 'online' and not self._busy and 'review_next' not in self._latest
+                and 'review_decide' not in self._latest
+                and (self._approval is not None or QApplication.activeModalWidget() is None)):
+            self._send('review_next')
+
+    def _show_approval(self, view):
+        from .approval_dialog import ApprovalDialog
+        if self._approval is not None:
+            if not view or self._approval.view['request_id'] != view['request_id']:
+                self._approval.reject()
+            return
+        if (not view or view['expires_at'] <= time.time() or self.mode != 'online'
+                or self._busy or QApplication.activeModalWidget() is not None):
+            return
+        dialog = ApprovalDialog(view, self)
+        self._approval = dialog
+
+        def finish(result):
+            dialog.clock.stop()
+            self._approval = None
+            accept = bool(dialog.confirmed and result == QDialog.DialogCode.Accepted
+                          and time.time() < view['expires_at'])
+            self._send('review_decide', request_id=view['request_id'],
+                       review_key=view['review_key'], accept=accept)
+            dialog.deleteLater()
+
+        dialog.finished.connect(finish)
+        dialog.open()
+        if self.isMinimized():
+            self.showNormal()
+        dialog.raise_()
+
     def _poll_status(self):
         if 'status' not in self._latest and not self._busy:
             self._send('status')
@@ -454,6 +493,8 @@ class AdminPanel(QMainWindow):
 
     def _mode(self, mode, reason):
         self.mode = mode
+        if mode != 'online' and self._approval is not None:
+            self._approval.reject()
         self.mode_label.setText({'online': 'En línea', 'offline': 'Sin conexión · solo lectura', 'error': 'Error de acceso'}.get(mode, 'Conectando…'))
         self.mode_label.setProperty('mode', mode)
         self.mode_label.style().unpolish(self.mode_label)
@@ -468,6 +509,16 @@ class AdminPanel(QMainWindow):
         if self._closing or self._latest.get(op) != ticket:
             return
         self._latest.pop(op, None)
+        if op == 'review_next':
+            self._show_approval(None if error else value)
+            return
+        if op == 'review_decide':
+            self.notice.setText('Solicitud caducada o no disponible.' if error else
+                                'Autorización enviada. Comprueba el resultado en el chat.'
+                                if value['accepted'] else 'Operación cancelada.')
+            if not error and value['accepted']:
+                QTimer.singleShot(900, self, self._refresh)
+            return
         if op == 'status':
             mode, reason = ('error', '') if error else value
             changed = self.mode != mode
@@ -709,6 +760,9 @@ class AdminPanel(QMainWindow):
         if self._thread.isRunning():
             event.ignore()
             if not self._closing:
+                self._review_timer.stop()
+                if self._approval is not None:
+                    self._approval.reject()
                 self._closing = True
                 self._poll.stop()
                 self._search_delay.stop()

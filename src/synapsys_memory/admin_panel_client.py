@@ -176,6 +176,12 @@ class PanelClient:
         return self._online("panel_forget", space=space, project=project, uid=uid,
                             expected_revision=expected_revision)
 
+    def review_next(self):
+        return self._online("review_next")
+
+    def review_decide(self, request_id, review_key, accept):
+        return self._online("review_decide", request_id=request_id, review_key=review_key, accept=accept)
+
     def requests(self):
         return self._online("cross_query_list")
 

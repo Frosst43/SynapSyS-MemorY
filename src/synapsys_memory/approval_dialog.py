@@ -1,0 +1,115 @@
+"""One owner decision per exact cross-project operation."""
+import math
+import time
+
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
+                               QPushButton, QVBoxLayout, QWidget)
+
+
+class ApprovalDialog(QDialog):
+    def __init__(self, view, parent=None):
+        super().__init__(parent)
+        self.view = view
+        self.confirmed = False
+        self.setObjectName("projectApproval")
+        self.setWindowTitle("SynapSyS-MemorY · Confirmación del propietario")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setMinimumWidth(560)
+        self.resize(650, 540)
+        self.setStyleSheet("""
+            QDialog#projectApproval {background:#151619;}
+            QLabel#brand {color:#ff978b;font-weight:700;font-size:12px;}
+            QWidget#scope {background:#22242a;border:1px solid #393b43;border-radius:8px;}
+            QLabel#project {color:#f4f2ef;font-size:18px;font-weight:700;}
+            QLabel#muted {color:#b7bac5;font-size:13px;}
+            QLabel#action {color:#efefef;font-weight:700;font-size:22px;}
+            QPlainTextEdit {background:#101115;color:#dedde0;padding:7px;}
+            QPushButton {padding:9px 16px;}
+            QPushButton#approveRequest:enabled:hover {background:#1c6b56;}
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 21, 24, 20)
+        layout.setSpacing(10)
+
+        def label(value, name="muted", target=layout):
+            widget = QLabel()
+            widget.setObjectName(name)
+            widget.setTextFormat(Qt.TextFormat.PlainText)
+            widget.setWordWrap(True)
+            widget.setText(value)
+            target.addWidget(widget)
+            return widget
+
+        def field(name, content):
+            widget = QPlainTextEdit()
+            widget.setObjectName(name)
+            widget.setReadOnly(True)
+            widget.setPlainText(content)
+            widget.setMinimumHeight(78)
+            layout.addWidget(widget, 1)
+
+        op = view["operation"]
+        label("SYNAPSYS-MEMORY    /    " + view["space"], "brand")
+        label({"note": "Crear una nota en otro proyecto", "update": "Corregir un recuerdo en otro proyecto",
+               "edit": "Modificar un archivo en otro proyecto",
+               "count_lines": "Contar líneas en otro proyecto"}[op], "action")
+        route = QWidget()
+        route.setObjectName("scope")
+        cols = QHBoxLayout(route)
+        for key, title in (("source", "Origen"), ("destination", "Destino")):
+            block = QVBoxLayout()
+            label(title, target=block)
+            label(view[key], "project", block)
+            cols.addLayout(block, 1)
+            if key == "source":
+                label("→", "brand", cols)
+        layout.addWidget(route)
+        label(f"Cliente · {view['client']}    /    Sesión · {view['session']}    →    {view['target_session']}")
+        if op in ("note", "update"):
+            label(view["title"], "section")
+            if op == "update":
+                label(f"ID · {view['memory_id']}    /    Revisión · {view['revision']}")
+        else:
+            label(view["folder"] + "/" + view["filename"], "section")
+        if "before" in view:
+            label("Contenido que recibirá wc por entrada estándar" if op == "count_lines" else "Antes")
+            field("before", view["before"])
+        if op == "count_lines":
+            label("/usr/bin/wc -l    ·    Solo se devolverá el número de saltos de línea.", "section")
+        else:
+            label("Texto de la nota" if op == "note" else "Después")
+            field("after", view["text"])
+        self.countdown = label("")
+        buttons = QHBoxLayout()
+        self.cancel = QPushButton("Cancelar")
+        self.cancel.setObjectName("cancelReview")
+        self.cancel.setDefault(True)
+        self.cancel.clicked.connect(self.reject)
+        self.allow = QPushButton("Autorizar una vez")
+        self.allow.setObjectName("approveRequest")
+        self.allow.setAutoDefault(False)
+        self.allow.clicked.connect(self._approve)
+        buttons.addStretch()
+        buttons.addWidget(self.cancel)
+        buttons.addWidget(self.allow)
+        layout.addLayout(buttons)
+        self.cancel.setFocus()
+        self.clock = QTimer(self)
+        self.clock.timeout.connect(self._tick)
+        self.clock.start(250)
+        self._tick()
+
+    def _tick(self):
+        left = math.ceil(self.view["expires_at"] - time.time())
+        if left <= 0:
+            self.allow.setEnabled(False)
+            self.reject()
+            return False
+        self.countdown.setText(f"Solo para esta acción. Se cancelará en {left} s.")
+        return True
+
+    def _approve(self):
+        if self.isVisible() and self._tick():
+            self.confirmed = True
+            self.accept()

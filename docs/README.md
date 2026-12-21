@@ -1,5 +1,7 @@
 # Documentación de SynapSyS-MemorY
 
+[RC12 · Confirmaciones entre proyectos](NOTAS_RC12.md) incorpora propuestas de un solo uso, con dos sesiones de lectura y aprobación desde el panel del propietario. El control se limita a Memory. La revisión independiente sigue pendiente.
+
 [RC11 · Conexión portátil por MCP](NOTAS_RC11.md) usa una concesión privada por perfil de un solo proyecto. Las instrucciones y descargas de RC10 corresponden a la candidata anterior.
 
 Para instalar la aplicación o abrir el panel de administración, empieza por la [guía de instalación del repositorio](../README.md).

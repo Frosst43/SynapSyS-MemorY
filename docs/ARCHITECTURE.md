@@ -1,8 +1,10 @@
 # Arquitectura y contratos de SynapSyS-MemorY (v1)
 
+[RC12 · Confirmaciones entre proyectos](NOTAS_RC12.md) incorpora propuestas de un solo uso, con dos sesiones de lectura y aprobación desde el panel del propietario. El control se limita a Memory. La revisión independiente sigue pendiente.
+
 [RC11 · Conexión portátil por MCP](NOTAS_RC11.md) usa una concesión privada por perfil de un solo proyecto. Las instrucciones y descargas de RC10 corresponden a la candidata anterior.
 
-Contratos de la candidata `1.0.0rc11`. Para instalarla, consulta el
+Contratos de la candidata `1.0.0rc12`. Para instalarla, consulta el
 [README del repositorio](../README.md).
 
 ## Contrato de producto: MEMORIA SIN IA

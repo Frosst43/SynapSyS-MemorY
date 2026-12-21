@@ -148,6 +148,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("cross-query-list", help="Peticiones pendientes y aprobadas sin consumir")
     for cmd in ("cross-query-approve", "cross-query-deny", "cross-query-cancel"):
         sub.add_parser(cmd).add_argument("request_id")
+    link = sub.add_parser("review-link", help="Vincula dos sesiones de lectura para propuestas al panel")
+    link.add_argument("--session", required=True)
+    link.add_argument("--target-session", required=True)
+    link.add_argument("--folder", help="Carpeta privada del destino para texto y recuento de líneas")
+    sub.add_parser("review-unlink").add_argument("--session", required=True)
     for cmd in ("grant", "switch", "revoke", "sessions", "denials"):
         subp = sub.add_parser(cmd)
         if cmd == "grant":
@@ -202,10 +207,14 @@ def main(argv: list[str] | None = None) -> int:
         for key_name in ("session", "client", "space", "project", "rights", "ttl_seconds", "peer_uid", "limit"):
             if hasattr(args, key_name):
                 opts[key_name] = getattr(args, key_name)
+        if args.command == "review-link":
+            opts["target_session"] = args.target_session
+            if args.folder is not None:
+                opts["folder"] = args.folder
         if args.command == "grant" and args.token_file is not None:
             result = _grant_to_file(args.admin_socket, key, args.token_file, opts)
         else:
-            result = admin_request(args.admin_socket, key, args.command, **opts)
+            result = admin_request(args.admin_socket, key, args.command.replace("-", "_"), **opts)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except (ValueError, OSError, RuntimeError, PermissionError) as exc:

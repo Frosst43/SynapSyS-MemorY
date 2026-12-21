@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapsys-memory"
-version = "1.0.0rc11"
+version = "1.0.0rc12"
 description = "Memoria local, independiente y modular para asistentes de IA"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,6 +30,7 @@ panel = ["PySide6-Essentials>=6.8,<7"]
 synapsys-memory = "synapsys_memory.cli:main"
 synapsys-memory-mcp = "synapsys_memory.mcp_server:main"
 synapsys-memory-connect = "synapsys_memory.portable:main"
+synapsys-memory-pair = "synapsys_memory.pair:main"
 synapsys-memory-harness = "synapsys_memory.harness:main"
 synapsys-memory-harness-gateway = "synapsys_memory.harness_gateway:gateway_main"
 synapsys-memory-harness-client = "synapsys_memory.harness_gateway:client_main"
@@ -47,6 +48,7 @@ synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integ
 "share/applications" = ["examples/desktop/org.synapsys.MemoryPanel.desktop"]
 "share/icons/hicolor/512x512/apps" = ["src/synapsys_memory/assets/org.synapsys.MemoryPanel.png"]
 "share/synapsys-memory" = [
+    "docs/NOTAS_RC12.md",
     "examples/systemd/synapsys-memory-broker.service",
     "examples/AGENTS.memory.md",
     "scripts/configure_harness.mjs",
