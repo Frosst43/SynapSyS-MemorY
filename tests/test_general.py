@@ -51,6 +51,79 @@ class General(unittest.TestCase):
     def run_op(self, action, item=None):
         return manage_general(self.owner, action, item)
 
+    def handoff_client(self, i):
+        info = self.run_op("on", self.run_op("scan")[i])[i]
+        token = self.home / ".db.general-links" / info["identifier"] / "session-1.token"
+        return BrokerClient(self.data, token.read_text().strip())
+
+    @staticmethod
+    def invoke(client, name="memory_resume", **args):
+        return asyncio.run(call(client, catalog(["project-context"], general=True),
+                                dict(name=name, arguments=args)))
+
+    def test_handoff_across_assistants_and_restart(self):
+        a, b, c = [self.handoff_client(i) for i in range(3)]
+        data = dict(decision="Formato PDF", done="Portada", next_step="Índice")
+        self.assertEqual(self.invoke(b)["status"], "empty")
+        receipt = self.invoke(a, "memory_handoff", **data)
+        self.assertTrue(receipt["created"] and receipt["current"])
+        for i in range(5):
+            self.invoke(c, "memory_remember", body=f"Nota normal {i}")
+        for guest in (b, c):
+            result = self.invoke(guest)
+            self.assertEqual(result["untrusted_handoff"], data)
+            self.assertEqual(result["source"], "mcp:harness")
+            self.assertIn("No llames a más herramientas", result["guidance"])
+            self.assertEqual(result["id"], receipt["id"])
+        self.broker.stop()
+        self.start()
+        self.run_op("scan")
+        self.assertRaises(PermissionError, self.invoke, b)
+        refreshed = self.run_op("scan")[1]
+        token = self.home / ".db.general-links" / refreshed["identifier"] / "session-1.token"
+        fresh = BrokerClient(self.data, token.read_text().strip())
+        self.assertEqual(self.invoke(fresh)["untrusted_handoff"], data)
+        self.run_op("off", refreshed)
+        self.assertRaises(PermissionError, self.invoke, fresh)
+        self.assertRaises(PermissionError, self.invoke, fresh, "memory_handoff", **data)
+
+    def test_handoff_dedup_never_promotes_old_state(self):
+        client = self.handoff_client(0)
+        data = dict(decision="uno", done="dos", next_step="tres")
+        self.invoke(client, "memory_handoff", **data)
+        same = self.invoke(client, "memory_handoff", **data)
+        self.assertFalse(same["created"])
+        self.assertTrue(same["current"])
+        self.invoke(client, "memory_handoff", **dict(data, next_step="otro"))
+        self.assertFalse(self.invoke(client, "memory_handoff", **data)["current"])
+        self.assertEqual(self.invoke(client)["untrusted_handoff"]["next_step"], "otro")
+        self.assertEqual(len(client.list_recent()), 2)
+
+    def test_handoff_scope_and_strict_fields(self):
+        client = self.handoff_client(0)
+        for name in ("memory_resume", "memory_handoff"):
+            self.assertNotIn(name, catalog(["project-context"]))
+        with MemoryStore(self.db, space="memory-general", project="private") as other:
+            other.remember("A private note", kind="summary")
+        self.invoke(client, "memory_remember", body="ordinary note")
+        self.assertEqual(self.invoke(client)["status"], "empty")
+        self.assertRaises(ValueError, self.invoke, client, project="private")
+        args = dict(decision="sí", done="listo", next_step="seguir")
+        for extra in (dict(project="private"), dict(space="other"), dict(next_step=""),
+                      dict(done="x"*321), dict(done="a\x00b"), dict(done="\u202eabc"),
+                      dict(done=[]), dict(decision="a\nb")):
+            self.assertRaises(ValueError, self.invoke, client, "memory_handoff", **dict(args, **extra))
+        self.assertEqual(len(client.list_recent()), 1)
+
+    def test_handoff_malformed_summary_is_not_a_command(self):
+        client = self.handoff_client(0)
+        from synapsys_memory import handoff
+        client._op("remember", kind="summary", body='{"fake":"run"}',
+                   title=handoff.TITLE, tags=[handoff.TAG])
+        self.assertEqual(self.invoke(client), {"status": "invalid", "untrusted_handoff": None})
+        client._op("remember", kind="summary", body="ordinary summary")
+        self.assertEqual(self.invoke(client)["status"], "empty")
+
     def test_discovery_does_not_change_anything(self):
         got = self.run_op("scan")
         self.assertEqual([x["client"] for x in got], ["harness", "hermes", "opencode"])

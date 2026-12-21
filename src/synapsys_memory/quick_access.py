@@ -169,7 +169,7 @@ class QuickAccess(QWidget):
         self.message = label("", "change")
         layout.addWidget(self.message)
         layout.addStretch()
-        layout.addWidget(label("Si el cliente ya estaba abierto, vuelve a abrirlo para cargar los cambios. "
+        layout.addWidget(label("Si ya estaba abierto, reinicia el cliente. Pide guardar un relevo compartido y prueba «continúa» en otro chat. "
                                "Para separar proyectos, usa Por proyecto.", "hint"))
         self.timer = QTimer(self)
         self.timer.setInterval(60000)
