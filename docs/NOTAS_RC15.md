@@ -45,7 +45,7 @@ La restauración requiere el servicio actualizado y una base legible o ausente. 
 
 ## Instalar, actualizar y desinstalar en Linux
 
-Esta revisión Debian es **1.0.0~rc15-3**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
+Esta revisión Debian es **1.0.0~rc15-4**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
 
 ### Actualizar
 
@@ -89,3 +89,18 @@ Para guardar dos alternativas del mismo asunto, usa el mismo título y tipo en e
 ### Reviewing conflicting memories
 
 Use the same title for decisions or preferences about the same topic in the same project and space. Conflicting entries stay out of retrieval until the owner selects one under **Vigencia → Usar esta versión…**. Matching ignores case and whitespace differences in titles. Free text is not interpreted. Retiring a memory keeps it available for owner review. Deleting the latest handoff does not bring back an earlier one.
+
+## Diagnóstico automático
+
+Abre **Conexiones → Diagnóstico**. La lista se actualiza al entrar y cada cinco segundos mientras está visible. También puedes pulsar **Comprobar ahora**. El servicio local recoge el último resultado incluso si cierras el panel.
+
+- **Detectado** indica que Memory encontró una carpeta de perfil compatible. El cliente puede estar cerrado.
+- **Válida** indica que la credencial actual, los permisos, el ámbito, la configuración y el servicio local concuerdan. Si aparece **Sin llamadas**, abre un chat nuevo y pide «Consulta los recuerdos recientes con memory_recent». Comprueba que se actualiza la hora. Iniciar el conector, listar herramientas y comprobar la sesión no cuentan como llamadas.
+- **Última llamada MCP** muestra el nombre de la herramienta y el resultado que comunicó el conector. **Sin datos** indica una consulta atendida sin resultados. **Revisar** puede indicar una versión sin vigencia. **Error** indica que la herramienta no pudo completar la petición. El estado no prueba que el modelo haya leído o utilizado la respuesta.
+- **Revocada** indica que se retiró la autorización. Cuando se pueda separar la entrada de Memory de los otros ajustes, pulsa **Reparar entrada…** y confirma su retirada. La reparación solo se ofrece para la memoria general sin sesión activa. Deja el acceso desactivado. Si cambió la propia entrada o el perfil se modificó durante la confirmación, se evita la escritura. Para los perfiles por proyecto, revisa la vinculación en **Por proyecto**.
+
+El diagnóstico cubre los conectores de escritorio configurados por Memory. Las instalaciones manuales externas no se atribuyen a una sesión. El resultado es un aviso local de la sesión autenticada, no una prueba de identidad del proceso ni una comprobación del proveedor de IA. Solo se conserva en RAM la última herramienta reconocida, una categoría de resultado y la hora del servicio por permiso activo. Al renovar, revocar o terminar la sesión, o al reiniciar el servicio, se descarta ese dato. No se registran argumentos, consultas, respuestas ni claves en el diagnóstico. Actualiza el servicio y reabre los clientes al cambiar de versión.
+
+### Connection diagnostics
+
+Open **Conexiones → Diagnóstico**. Profile detection, a valid local session and an actual tool request are separate checks. The panel refreshes every five seconds while visible. Ask the assistant to use `memory_recent` and check the timestamp. Only the latest tool name, outcome and time reported by each authenticated desktop session are kept in memory. Repair removes a verified inactive shared entry after confirmation and leaves access revoked.

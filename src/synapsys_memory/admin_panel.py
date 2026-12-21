@@ -183,6 +183,9 @@ class _Worker(QObject):
                 value = manage(self.client, **args)
             elif operation == 'package_version':
                 value = self.client._rpc('capabilities').get('desktop_build')
+            elif operation == 'connection_health':
+                from .connection_health import inspect
+                value = inspect(self.client, **args)
             elif operation == 'general_memory':
                 from .general import manage_general
                 value = manage_general(self.client, **args)
@@ -421,6 +424,9 @@ class AdminPanel(QMainWindow):
         from .validity_panel import ValidityPanel
         self.validity = ValidityPanel(self)
         self.tabs.addTab(self.validity, 'Vigencia')
+        from .diagnostics_panel import Diagnostics
+        self.diagnostics = Diagnostics(self)
+        self.tabs.addTab(self.diagnostics, 'Diagnóstico')
         self.connections.status(False)
         self.notice = _label('', 'notice')
         self.notice.setWordWrap(True)
@@ -545,6 +551,7 @@ class AdminPanel(QMainWindow):
         self.quick.status(mode == 'online')
         self.backups.status(mode == 'online')
         self.validity.status(mode == 'online')
+        self.diagnostics.status(mode == 'online')
         if self.installation:
             self.installation.check(mode == 'online')
         if mode == 'error':
@@ -561,6 +568,9 @@ class AdminPanel(QMainWindow):
             return
         if op == 'package_action':
             self.installation.complete(value, error)
+            return
+        if op == 'connection_health':
+            self.diagnostics.complete(value, error)
             return
         if op == 'validity':
             self.validity.complete(value, error)

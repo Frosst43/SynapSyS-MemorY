@@ -28,7 +28,7 @@ from .backups import Backups
 from .cross_query import CrossQueryPolicy, CrossQueryQueue
 from .denial_audit import MAX_DENIALS, DenialTrail
 from .policy import ConnectorPolicy
-from . import approvals
+from . import approvals, connector_events
 from .secureio import strict_json_loads
 from .store import MemoryStore, MemoryConflictError, _scope, read_approved_bodies
 
@@ -57,6 +57,7 @@ RIGHTS_BY_ACTION = {
 
 ALLOWED_ARGS = {
     **approvals.DATA,
+    "desktop_event": {"tool", "status"},
     "profile": set(), "stats": set(), "context": set(),
     "remember": {"body", "title", "kind", "importance", "tags", "ttl_days"},
     "recall": {"query", "limit", "max_chars"}, "recent": {"limit", "kind"},
@@ -78,7 +79,7 @@ def _audit_action(action, vocabulary=ALLOWED_ARGS):
 # Vocabulario de acciones del canal de administración, separado del de datos.
 ADMIN_ACTIONS = frozenset({
     *approvals.ADMIN,
-    "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups", "panel_validity",
+    "panel_connection", "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups", "panel_validity",
     "cross_query_list", "cross_query_show", "cross_query_approve",
     "cross_query_deny", "cross_query_cancel", "capabilities",
     "grant", "switch", "revoke", "sessions", "denials",
@@ -509,7 +510,7 @@ class BrokerDaemon:
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Invalid owner fields")
                 return self._reviews.admin(action, args)
-            if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups", "panel_validity"):
+            if action in ("panel_connection", "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups", "panel_validity"):
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Solicitud de panel no valida")
                 return self._panel(action, args)
@@ -616,6 +617,16 @@ class BrokerDaemon:
 
     def _panel(self, action: str, args: dict):
         # Called only by the authenticated admin channel, under the broker lock.
+        if action == "panel_connection":
+            if set(args) != {"session", "proof"}:
+                raise ValueError("Invalid diagnostic fields")
+            grant = self._sessions.get(args["session"])
+            if (not grant or not connector_events.supported(args["session"], grant)
+                    or grant["peer_uid"] != os.geteuid()
+                    or not hmac.compare_digest(grant["token_hash"].hex(), args["proof"])):
+                return None
+            return dict(client=grant["client"], space=grant["space"], project=grant["project"],
+                        rights=sorted(grant["rights"]), last=grant.get("desktop_last"))
         if action == "panel_status":
             if args:
                 raise ValueError("Estado no admite argumentos")
@@ -694,12 +705,23 @@ class BrokerDaemon:
                 revision = args.get("expected_revision")
                 if type(revision) is not int or revision < 1:
                     raise ValueError("A positive expected_revision is required")
+            if action == "desktop_event":
+                if (not connector_events.supported(session, grant)
+                        or set(msg) != {"action", "token", "args"}
+                        or not isinstance(args.get("tool"), str)
+                        or args["tool"] not in connector_events.TOOLS
+                        or args.get("status") not in connector_events.OUTCOMES):
+                    raise ValueError("Invalid diagnostic event")
+                grant["desktop_last"] = dict(tool=args["tool"], status=args["status"], at=int(time.time()))
+                return True
             if action == "profile":
                 profile = {k: (sorted(v) if isinstance(v, frozenset) else v)
                            for k, v in grant.items() if k in ("client", "space", "project", "rights", "expires_at")}
                 profile["features"] = ["project-context"] if "read" in grant["rights"] else []
                 if RIGHTS_BY_ACTION["update"] & grant["rights"]:
                     profile["features"].append(FEATURE_UPDATE_PRESERVE_TITLE)
+                if connector_events.supported(session, grant):
+                    profile["features"].append(connector_events.FEATURE)
                 pair = self._reviews.links.get(session)
                 if (pair is not None and pair.origin is grant
                         and self._sessions.get(pair.target) is pair.destination

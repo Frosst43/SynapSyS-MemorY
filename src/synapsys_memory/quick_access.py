@@ -180,6 +180,9 @@ class QuickAccess(QWidget):
         top.addWidget(label("Memoria general", "quickTitle"), 1)
         self.reload = QPushButton("Actualizar")
         self.reload.clicked.connect(self.refresh)
+        diagnostics = QPushButton("Diagnóstico")
+        diagnostics.clicked.connect(lambda: self.panel.tabs.setCurrentWidget(self.panel.diagnostics))
+        top.addWidget(diagnostics)
         top.addWidget(self.reload)
         layout.addLayout(top)
         layout.addWidget(label("Los asistentes que actives podrán consultar y guardar notas en una misma "

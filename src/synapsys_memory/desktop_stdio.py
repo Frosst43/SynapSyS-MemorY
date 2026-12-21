@@ -7,7 +7,7 @@ import asyncio
 import json
 import sys
 
-from . import __version__, handoff
+from . import __version__, handoff, connector_events
 from .approvals import FEATURE, ROUTING, LINK_READ
 from .mcp_server import reviewed_proposal
 from .secureio import strict_json_loads
@@ -156,17 +156,30 @@ async def serve(store, policy, features, *, binding=None):
     current = None
 
     async def run(uid, params):
+        # Report only tools/call, never initialization, discovery or keepalives.
+        tool = params.get("name")
+        tracked = (connector_events.FEATURE in features and isinstance(tool, str) and tool in tools)
+        reporter = None if general else store
+        status = "error"
         try:
             if general:
                 with binding.connect()[0] as scoped:
+                    reporter = scoped
                     result = await call(scoped, tools, params, binding=binding)
             else:
                 result = await call(store, tools, params, binding=binding)
             text = json.dumps(result, ensure_ascii=False, allow_nan=False)
+            status = connector_events.outcome(tool, result)
             result = dict(content=[dict(type="text", text=text)], isError=False)
+        except asyncio.CancelledError:
+            status = "cancelled"
+            raise
         except Exception:
             result = dict(content=[dict(type="text", text="Operación no disponible. Comprueba la sesión.")],
                           isError=True)
+        finally:
+            if tracked and reporter is not None:
+                connector_events.report(reporter, tool, status)
         reply(uid, result=result)
 
     try:
