@@ -17,6 +17,13 @@ from .secureio import canonical_path, strict_json_loads, _sqlite_directory
 from .store import _scope
 
 
+def config_path(folder, layout):
+    path = Path(folder) / FILES[layout]
+    if layout.startswith("opencode") and path.with_suffix(".jsonc").exists() and not path.exists():
+        return path.with_suffix(".jsonc")
+    return path
+
+
 def location(owner):
     directory = canonical_path(owner.admin_key_file.parent / "desktop-links")
     _sqlite_directory(directory, create=True)
@@ -42,7 +49,7 @@ def _paths(options, root):
             _scope(value, "name")
         except ValueError:
             raise ProfileError("Usa nombres de 1 a 96 caracteres sin espacios. Empieza por una letra o cifra.") from None
-    profiles = [Path(p) / FILES[layout] for p in options["profiles"]]
+    profiles = [config_path(p, layout) for p in options["profiles"]]
     if len(set(profiles)) != len(profiles):
         raise ProfileError("Cada proyecto necesita su propia carpeta de perfil.")
     folders = [Path(p) if p else None for p in options["folders"]]
@@ -65,7 +72,7 @@ def _paths(options, root):
 
 
 def layout_is_ambiguous(layout, path):
-    return ((layout.startswith("opencode") and (path.with_suffix(".jsonc").exists()
+    return ((layout.startswith("opencode") and ((path.with_suffix(".jsonc").exists() and path.with_suffix(".json").exists())
                                                 or path.with_name("config.json").exists()))
             or (layout == "hermes" and path.with_suffix(".yml").exists())
             or (layout == "harness" and path.with_suffix(".yaml").exists()))
@@ -74,8 +81,9 @@ def layout_is_ambiguous(layout, path):
 def _plan(options, root, entry):
     profiles, folders = _paths(options, root)
     before = [read(p) for p in profiles]
-    for raw in before:
-        insert(raw, options["layout"], fragment(options["layout"], str(entry), ["serve"]))
+    for raw, path in zip(before, profiles):
+        insert(raw, options["layout"], fragment(options["layout"], str(entry), ["serve"]),
+               comments=path.suffix == ".jsonc")
     return profiles, folders, before, dict(files=[digest(x) for x in before],
         identities=[folder_id(f) for f in folders], paths=[str(p) for p in profiles],
         entry=str(entry), directories=[(p.parent.stat().st_dev, p.parent.stat().st_ino) for p in profiles])
@@ -88,12 +96,15 @@ def _issue(owner, dest, entry, options, folders):
     dest.mkdir(mode=0o700)
     sid = "desktop-" + secrets.token_hex(14)
     project = projects[0]
+    rights = "read,create" if options.get("general") else "read"
+    if options.get("general") and (space, project, ttl) != ("memory-general", "general", 86400):
+        raise ProfileError("Ámbito de memoria general no válido.")
     grant = owner._rpc("grant", session=sid, client=layout, space=space, project=project,
-                       rights="read", ttl_seconds=ttl)
+                       rights=rights, ttl_seconds=ttl)
     try:
         token = dest / "session-1.token"
         _save(token, grant["token"])
-        binding = Binding(owner.data_socket, token, layout, space, project, "read")
+        binding = Binding(owner.data_socket, token, layout, space, project, rights)
         binding.connect()[0].close()
         cfg = dest / "profile-1.json"
         _save(cfg, json.dumps(fragment(layout, str(entry), binding.arguments())))
@@ -104,7 +115,7 @@ def _issue(owner, dest, entry, options, folders):
 
 
 def _purge(dest):
-    for name in ("session-1.token", "session-2.token", "profile-1.json", "profile-2.json", "link.json"):
+    for name in ("enabled.json", "session-1.token", "session-2.token", "profile-1.json", "profile-2.json", "link.json"):
         (dest / name).unlink(missing_ok=True)
     dest.rmdir()
 
@@ -148,8 +159,9 @@ def _apply(owner, options, checked, root, entry):
     try:
         start = int(time.time())
         records = _issue(owner, dest, entry, options, folders)
-        after = [insert(raw, options["layout"], strict_json_loads(Path(r["config"]).read_bytes()))
-                 for raw, r in zip(before, records)]
+        after = [insert(raw, options["layout"], strict_json_loads(Path(r["config"]).read_bytes()),
+                        comments=path.suffix == ".jsonc")
+                 for raw, r, path in zip(before, records, profiles)]
         receipt = dict(options=options, expires=start + options["ttl"],
                        sessions=[r["session"] for r in records],
                        changes=[_delta(*row) for row in zip(profiles, before, after)])
@@ -161,6 +173,9 @@ def _apply(owner, options, checked, root, entry):
             write(*row)
         if any(read(p) != new for p, new in zip(profiles, after)):
             raise ProfileError("No se pudo comprobar el resultado.")
+        if options.get("general"):
+            from .general import arm
+            arm(owner, dest, receipt)
         return dict(id=dest.name, expires=receipt["expires"])
     except Exception:
         for record in records:
@@ -184,6 +199,8 @@ def _receipt(dest):
 
 def manage(owner, action, options=None, checked=None, identifier=None):
     """Run on the panel's existing owner worker. No settings go to the model."""
+    if options and options.get("general"):
+        raise ProfileError("Usa el interruptor de Memory.")
     root = location(owner)
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:

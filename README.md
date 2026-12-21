@@ -2,9 +2,11 @@
 
 SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recuperarlos por ID o buscar palabras en el título, el texto y las etiquetas. Cada recuerdo pertenece a un espacio y un proyecto. El motor funciona sin modelos de IA, servicios externos ni GPU.
 
-**1.0.0rc13 · Candidata local para pruebas.** [Conectar Harness, Hermes u OpenCode](docs/NOTAS_RC13.md) · [English quick start](docs/NOTAS_RC13.md#english-quick-start) · [Seguridad](SECURITY.md)
+**1.0.0rc14 · Candidata local para pruebas.** [Conectar Harness, Hermes u OpenCode](docs/NOTAS_RC14.md) · [English quick start](docs/NOTAS_RC14.md#english-quick-start) · [Seguridad](SECURITY.md)
 
-**Confirmaciones en el panel oscuro.** Abre **Conexiones** en el panel para vincular uno o dos perfiles sin usar la terminal. Dos perfiles enlazados pueden solicitar acciones con autorización individual. Pueden proponer notas, correcciones, ediciones de texto y recuentos de líneas en el otro proyecto. [Guía de instalación y prueba](docs/NOTAS_RC13.md).
+**Activa Memory en la pestaña Conexiones.** Cada interruptor permite consultar y añadir recuerdos en la memoria general compartida. Desactivarlo revoca el acceso sin borrar los recuerdos. No hace falta elegir proyecto.
+
+**Opciones avanzadas.** Abre **Conexiones** en el panel para vincular uno o dos perfiles sin usar la terminal. Dos perfiles enlazados pueden solicitar acciones con autorización individual. Pueden proponer notas, correcciones, ediciones de texto y recuentos de líneas en el otro proyecto. [Guía de instalación y prueba](docs/NOTAS_RC14.md).
 
 La conexión portátil de Linux funciona con interfaces MCP por stdio. Elige el formato del cliente o aporta un ejemplo de su estructura. Memory conserva tu modelo y tu configuración. Si el cliente carece de herramientas, puedes revisar el contexto a mano con `synapsys-memory-connect context`. La recuperación automática al iniciar una conversación depende del cliente.
 
@@ -27,7 +29,7 @@ En Ubuntu/Kubuntu 26.04 y Debian 13, localiza el instalador en la carpeta de dis
 El gestor de aplicaciones del sistema instalará Memory y las bibliotecas de su panel.
 Necesitas conexión a Internet para descargar las dependencias que falten.
 
-Archivo local del panel · `synapsys-memory_1.0.0rc13_all.deb`. El asistente de Conexiones incluye su propio conector MCP.
+Archivo local del panel · `synapsys-memory_1.0.0rc14_all.deb`. El asistente de Conexiones incluye su propio conector MCP.
 
 1. Pulsa **Instalar** en Discover o en el gestor de aplicaciones y confirma la contraseña que pida el sistema.
 2. Busca **SynapSyS-MemorY — Administración** en el menú de aplicaciones y ábrelo.
@@ -41,7 +43,7 @@ Linux o para usar la CLI en Windows, puedes instalar el paquete de Python que ap
 
 ## Paquete de Python
 
-Archivo local de Python · `synapsys_memory-1.0.0rc13-py3-none-any.whl`.
+Archivo local de Python · `synapsys_memory-1.0.0rc14-py3-none-any.whl`.
 
 Ejecuta los ejemplos desde la carpeta que contiene la rueda. Verifica antes los paquetes con `sha256sum -c SHA256SUMS` en Linux.
 
@@ -50,7 +52,7 @@ Ejecuta los ejemplos desde la carpeta que contiene la rueda. Verifica antes los 
 Necesitas Python 3.11 o posterior con el módulo `venv` y una compilación de SQLite con FTS5, que Python usa para las búsquedas. En Debian o Ubuntu, el paquete `python3-venv` proporciona el entorno virtual del Python de la distribución. El motor y la CLI usan la biblioteca estándar.
 
 ```bash
-rueda="$PWD/synapsys_memory-1.0.0rc13-py3-none-any.whl"
+rueda="$PWD/synapsys_memory-1.0.0rc14-py3-none-any.whl"
 (umask 077 && mkdir -p "$HOME/.local/opt/synapsys-memory")
 cd "$HOME/.local/opt/synapsys-memory"
 python3 -m venv .venv
@@ -75,7 +77,7 @@ En Windows puedes usar el motor SQLite, la CLI y sus copias de seguridad. Las in
 Instala Python 3.11 o posterior con SQLite FTS5 y el lanzador `py`. Abre PowerShell y ejecuta estos comandos.
 
 ```powershell
-$rueda = (Resolve-Path './synapsys_memory-1.0.0rc13-py3-none-any.whl').Path
+$rueda = (Resolve-Path './synapsys_memory-1.0.0rc14-py3-none-any.whl').Path
 $programa = Join-Path $env:LOCALAPPDATA 'Programs\SynapSyS-MemorY'
 $null = New-Item -ItemType Directory -Force -Path $programa
 Set-Location -LiteralPath $programa
@@ -142,7 +144,7 @@ Las bases, los tokens y las copias de seguridad se guardan fuera del repositorio
 
 ## Instalar desde el código
 
-Descomprime `SynapSyS-MemorY-1.0.0rc13-source.zip`.
+Descomprime `SynapSyS-MemorY-1.0.0rc14-source.zip`.
 
 Desde la carpeta que contiene `pyproject.toml`, instala el código local en un entorno virtual.
 

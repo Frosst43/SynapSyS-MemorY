@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapsys-memory"
-version = "1.0.0rc13"
+version = "1.0.0rc14"
 description = "Memoria local, independiente y modular para asistentes de IA"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -51,6 +51,7 @@ synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integ
 "share/synapsys-memory" = [
     "docs/NOTAS_RC12.md",
     "docs/NOTAS_RC13.md",
+    "docs/NOTAS_RC14.md",
     "examples/systemd/synapsys-memory-broker.service",
     "examples/AGENTS.memory.md",
     "scripts/configure_harness.mjs",

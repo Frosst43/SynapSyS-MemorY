@@ -1,4 +1,4 @@
-"""Small tools-only MCP stdio endpoint for graphical read-only connections.
+"""Small tools-only MCP stdio endpoint for graphical connections.
 
 No provider, package installer or external SDK is needed. The broker owns
 authorization. Only one call can wait for an owner decision at a time.
@@ -25,7 +25,7 @@ TOOLS = {
 }
 
 
-def catalog(features):
+def catalog(features, *, general=False):
     result = {}
     for action, (desc, required, optional) in TOOLS.items():
         if action == "propose" and FEATURE not in features:
@@ -39,6 +39,12 @@ def catalog(features):
         name = "memory_" + action
         result[name] = dict(name=name, description=desc, inputSchema=dict(
             type="object", required=list(required), properties=fields, additionalProperties=False))
+    if general:
+        result["memory_remember"] = dict(name="memory_remember",
+            description="Guarda una nota en la memoria general compartida cuando lo pida el usuario. "
+                        "No guardes secretos ni información privada de proyectos.",
+            inputSchema=dict(type="object", required=["body"], additionalProperties=False,
+                             properties={"body": {"type": "string"}, "title": {"type": "string"}}))
     return result
 
 
@@ -64,10 +70,12 @@ def reply(uid, **fields):
     print(data, flush=True)
 
 
-async def serve(store, policy, features):
-    if policy.rights != {"read"}:
+async def serve(store, policy, features, *, binding=None):
+    general = (binding is not None and policy.rights == {"read", "create"}
+               and (binding.space, binding.project) == ("memory-general", "general"))
+    if not general and policy.rights != {"read"}:
         raise PermissionError
-    tools = catalog(features)
+    tools = catalog(features, general=general)
     reader = asyncio.StreamReader(limit=262144)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)
@@ -77,7 +85,12 @@ async def serve(store, policy, features):
 
     async def run(uid, params):
         try:
-            text = json.dumps(await call(store, tools, params), ensure_ascii=False, allow_nan=False)
+            if general:
+                with binding.connect()[0] as scoped:
+                    result = await call(scoped, tools, params)
+            else:
+                result = await call(store, tools, params)
+            text = json.dumps(result, ensure_ascii=False, allow_nan=False)
             result = dict(content=[dict(type="text", text=text)], isError=False)
         except Exception:
             result = dict(content=[dict(type="text", text="Operación no disponible. Comprueba la sesión.")],

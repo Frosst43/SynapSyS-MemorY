@@ -188,7 +188,7 @@ def main(argv=None, *, desktop=False):
                 from .desktop_stdio import serve
                 if options.action != "serve":
                     raise Incompatible("Expected serve.")
-                asyncio.run(serve(store, policy, features))
+                asyncio.run(serve(store, policy, features, binding=binding))
                 return 0
             if options.action == "context":
                 result = context(store, policy, features)

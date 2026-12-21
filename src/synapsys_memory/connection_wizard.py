@@ -214,8 +214,9 @@ class Connections(QWidget):
             for field in self.paths:
                 field.clear()
         self.last_client = layout
+        filename = "opencode.json o opencode.jsonc" if layout.startswith("opencode") else FILES[layout]
         self.help.setText("Elige la carpeta de configuración de " + CLIENTS[layout] +
-                          " que contiene " + FILES[layout] + ". Si falta el archivo, Memory puede crearlo."
+                          " que contiene " + filename + ". Si falta el archivo, Memory puede crearlo."
                           + (" Las carpetas de archivos deben ser privadas." if self.files_allowed() else ""))
         self.groups[1].setVisible(self.dual.isChecked())
         for line in self.dir_rows:

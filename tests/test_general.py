@@ -1,0 +1,208 @@
+"""Temporary homes only. Discovery, consent, revocation and restart checks."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from synapsys_memory.admin_panel_client import PanelClient
+from synapsys_memory.broker import BrokerDaemon, BrokerClient
+from synapsys_memory.desktop_stdio import catalog, call
+from synapsys_memory.discovery import discover
+from synapsys_memory.general import manage_general
+from synapsys_memory.profile_edit import ProfileError
+from synapsys_memory.store import MemoryStore
+
+
+class General(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {"HOME": str(self.home), "XDG_CONFIG_HOME": "",
+            "DSH_HOME": "", "HERMES_HOME": "", "OPENCODE_CONFIG": "", "OPENCODE_CONFIG_DIR": ""}))
+        self.enterContext(patch("synapsys_memory.desktop_links._entry", return_value=Path("/usr/bin/true")))
+        self.paths = [self.home / x for x in (".dsh/profiles/web/cordis.patch.yml",
+                      ".hermes/config.yaml", ".config/opencode/opencode.jsonc")]
+        self.raw = [b'# old\n- id: client\n  config:\n    on: !!js "some.code()"\n',
+                    b"model: existing\nmcp_servers:\n  old: {command: cmd}\n",
+                    b'{"url":"https://test.invalid", /* a */"mcp": {"servers": { // b\n "other":{},},},}']
+        for p, raw in zip(self.paths, self.raw):
+            p.parent.mkdir(mode=0o700, parents=True)
+            for parent in p.parents:
+                if parent == self.home:
+                    break
+                parent.chmod(0o700)
+            p.write_bytes(raw)
+            p.chmod(0o600)
+        self.db = self.home/"db"
+        self.data = self.home/"data.sock"
+        self.admin = self.home/"admin.sock"
+        self.key = self.home/"key"
+        self.key.write_text("x"*64)
+        self.key.chmod(0o600)
+        self.owner = PanelClient(self.db, self.admin, self.key)
+        self.addCleanup(self.owner.close)
+        self.start()
+
+    def start(self):
+        self.broker = self.enterContext(BrokerDaemon(self.db, self.data, self.admin, admin_key=self.key.read_text()))
+
+    def run_op(self, action, item=None):
+        return manage_general(self.owner, action, item)
+
+    def test_discovery_does_not_change_anything(self):
+        got = self.run_op("scan")
+        self.assertEqual([x["client"] for x in got], ["harness", "hermes", "opencode"])
+        self.assertFalse(any(x["problem"] or x["protect"] for x in got))
+        self.assertEqual(self.owner._rpc("sessions"), [])
+        self.assertFalse((self.home/".db.general-links").exists())
+        self.assertEqual([p.read_bytes() for p in self.paths], self.raw)
+
+    def test_each_toggle_and_shared_notes(self):
+        tools = catalog([], general=True)
+        for i in range(3):
+            current = self.run_op("scan")[i]
+            active = self.run_op("on", current)[i]
+            self.assertTrue(active["active"])
+            token = self.home / ".db.general-links" / active["identifier"] / "session-1.token"
+            client = BrokerClient(self.data, token.read_text().strip())
+            self.assertEqual(set(client.profile()["rights"]), {"read", "create"})
+            self.assertNotIn(token.read_text().strip(), self.paths[i].read_text())
+            self.assertRaises(PermissionError, client._op, "forget", id="x", expected_revision=1)
+            self.assertRaises(PermissionError, client._op, "recent", project="other")
+            if i == 0:
+                asyncio.run(call(client, tools, dict(name="memory_remember", arguments={"body":"prueba naranja"})))
+            self.assertEqual(client.list_recent()[0]["body"], "prueba naranja")
+            self.run_op("off", active)
+            self.assertRaises(PermissionError, client.profile)
+            self.assertEqual(self.paths[i].read_bytes(), self.raw[i])
+            self.assertFalse(self.paths[2].with_suffix(".json").exists())
+
+    def test_restart_and_turn_off(self):
+        active = self.run_op("on", self.run_op("scan")[1])[1]
+        self.broker.stop()
+        self.start()
+        self.assertFalse(self.owner._rpc("sessions"))
+        self.run_op("maintain")
+        self.assertTrue(self.run_op("scan")[1]["active"])
+        self.run_op("off", active)
+        self.broker.stop()
+        self.start()
+        self.run_op("maintain")
+        self.assertFalse(self.owner._rpc("sessions"))
+
+    def test_no_regrant_on_revocation(self):
+        self.run_op("on", self.run_op("scan")[1])
+        session, = self.owner._rpc("sessions")
+        self.owner._rpc("revoke", session=session["session"])
+        self.run_op("maintain")
+        self.assertFalse(self.run_op("scan")[1]["active"])
+        self.assertEqual(self.owner._rpc("sessions"), [])
+
+    def test_failed_or_changed_config(self):
+        old = self.run_op("scan")[1]
+        self.paths[1].write_text("a: b\n")
+        self.assertRaises(ProfileError, self.run_op, "on", old)
+        self.run_op("on", self.run_op("scan")[1])
+        self.paths[1].write_text("changed: 1\n")
+        self.run_op("maintain")
+        self.assertFalse(self.owner._rpc("sessions"))
+        self.assertEqual(self.paths[1].read_text(), "changed: 1\n")
+
+    def test_detect_modes_and_duplicate(self):
+        self.paths[2].write_text('{"mcp":{"existing":{"type":"local"}}}')
+        self.assertEqual(discover()[2]["layout"], "opencode-flat")
+        self.paths[2].with_suffix(".json").write_text("{}")
+        self.assertTrue(discover()[2]["problem"])
+
+    def test_no_unrequested_directory_changes(self):
+        self.paths[2].parent.chmod(0o775)
+        row = self.run_op("scan")[2]
+        self.assertEqual(len(row["protect"]), 1)
+        self.assertRaises(ProfileError, self.run_op, "on", row)
+        self.assertEqual(self.paths[2].parent.stat().st_mode & 0o777, 0o775)
+        active = self.run_op("protect_on", row)[2]
+        self.assertTrue(active["active"])
+        self.run_op("off", active)
+        self.assertEqual(self.paths[2].parent.stat().st_mode & 0o777, 0o755)
+        self.assertFalse(self.owner._rpc("sessions"))
+        self.assertEqual(self.paths[2].read_bytes(), self.raw[2])
+
+    def test_symlinks_and_overrides(self):
+        alias = self.home / "other"
+        alias.symlink_to(self.home/".hermes")
+        self.assertFalse(any(x["client"]=="hermes" for x in discover(self.home, {"HERMES_HOME": str(alias)})))
+        self.paths[1].unlink()
+        self.paths[1].symlink_to(self.key)
+        self.assertTrue(discover()[1]["problem"])
+
+    def test_renew_only_general(self):
+        active = self.run_op("on", self.run_op("scan")[0])[0]
+        sid, = self.broker._sessions
+        self.broker._sessions[sid]["expires_at"] -= 86300
+        before = self.broker._sessions[sid]["token_hash"]
+        self.run_op("maintain")
+        self.assertNotEqual(before, self.broker._sessions[sid]["token_hash"])
+        self.assertTrue(self.run_op("scan")[0]["active"])
+        self.run_op("off", active)
+
+    def test_selected_profile_only(self):
+        second = self.home / ".hermes/profiles/test/config.yaml"
+        second.parent.mkdir(parents=True, mode=0o700)
+        second.parent.parent.chmod(0o700)
+        second.write_text("model: synthetic")
+        row = next(r for r in discover() if r["name"] == "test")
+        self.run_op("on", row)
+        self.assertIn("synapsys_memory", second.read_text())
+        self.assertEqual(self.paths[1].read_bytes(), self.raw[1])
+
+    @unittest.skipUnless(os.getenv("WAYLAND_DISPLAY") and __import__("importlib.util").util.find_spec("PySide6"),
+                         "Native desktop required")
+    def test_quick_switch(self):
+        import time
+        from PySide6.QtWidgets import QApplication
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import Qt
+        from synapsys_memory.admin_panel import AdminPanel, _apply_dark_theme
+        app = QApplication.instance() or QApplication([])
+        _apply_dark_theme(app)
+        self.paths[2].parent.chmod(0o775)
+        panel = AdminPanel(lambda: PanelClient(self.db,self.admin,self.key), poll_ms=0)
+        panel.show()
+        quick = panel.quick
+
+        def wait(predicate):
+            end = time.monotonic() + 6
+            while time.monotonic() < end:
+                app.processEvents()
+                if predicate():
+                    return
+                time.sleep(.025)
+            self.fail("Panel timeout")
+        try:
+            wait(lambda: panel.mode=="online" and not quick.pending)
+            panel.tabs.setCurrentWidget(quick)
+            wait(lambda: quick.isVisible() and not quick.pending)
+            toggle = quick.rows["opencode"].toggle
+            self.assertTrue(toggle.isEnabled())
+            with patch.object(panel, "_confirm", return_value=False) as confirm:
+                QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+                confirm.assert_called_once()
+            self.assertFalse(toggle.isChecked())
+            self.assertEqual(self.paths[2].parent.stat().st_mode & 0o777, 0o775)
+            self.assertEqual(self.owner._rpc("sessions"), [])
+            with patch.object(panel, "_confirm", return_value=True):
+                QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+            wait(lambda: not quick.pending)
+            self.assertTrue(toggle.isChecked(),quick.message.text())
+            self.assertEqual(len(self.owner._rpc("sessions")),1)
+            QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
+            wait(lambda: not quick.pending)
+            self.assertFalse(toggle.isChecked())
+            self.assertEqual(self.paths[2].read_bytes(), self.raw[2])
+            self.assertEqual(self.owner._rpc("sessions"), [])
+        finally:
+            panel.close()
+            wait(lambda: not panel._thread.isRunning())
+            app.processEvents()

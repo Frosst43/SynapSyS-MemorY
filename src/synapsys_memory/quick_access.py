@@ -1,0 +1,223 @@
+"""Quick access to shared Memory. Project-specific links stay separate."""
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout,
+                               QPushButton, QVBoxLayout, QWidget)
+
+from .connection_wizard import label
+
+
+class Switch(QCheckBox):
+    def __init__(self, client):
+        super().__init__()
+        self.setObjectName(client + "Switch")
+        self.setAccessibleName("Memory en " + client)
+        self.setFixedSize(54, 32)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if not self.isEnabled():
+            p.setOpacity(.48)
+        p.setPen(Qt.PenStyle.NoPen)
+        if self.hasFocus():
+            p.setBrush(QColor("#ff9489"))
+            p.drawRoundedRect(0, 0, 54, 32, 16, 16)
+        p.setBrush(QColor("#37b994" if self.isChecked() else "#575b67"))
+        p.drawRoundedRect(2, 2, 50, 28, 14, 14)
+        p.setBrush(QColor("#102d26" if self.isChecked() else "#f7f7fa"))
+        p.drawEllipse(27 if self.isChecked() else 5, 5, 22, 22)
+        p.end()
+
+
+class ClientRow(QFrame):
+    def __init__(self, page, key, title):
+        super().__init__()
+        self.setObjectName("clientRow")
+        self.page, self.key, self.items = page, key, []
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 10, 16, 10)
+        desc = QVBoxLayout()
+        heading = QHBoxLayout()
+        heading.addWidget(label(title, "clientName"))
+        self.status = label("", "access")
+        heading.addWidget(self.status)
+        heading.addStretch()
+        desc.addLayout(heading)
+        self.detail = label("", "hint")
+        self.detail.setWordWrap(False)
+        desc.addWidget(self.detail)
+        layout.addLayout(desc, 1)
+        self.choice = QComboBox()
+        self.choice.setAccessibleName("Perfil de " + title)
+        self.choice.setFixedWidth(200)
+        self.choice.currentIndexChanged.connect(self.render)
+        layout.addWidget(self.choice)
+        self.repair = QPushButton("Revisar permisos")
+        self.repair.clicked.connect(self.fix)
+        layout.addWidget(self.repair)
+        self.toggle = Switch(key)
+        self.toggle.clicked.connect(self.change)
+        layout.addWidget(self.toggle)
+        self.fill([])
+
+    def current(self):
+        idx = self.choice.currentIndex()
+        return self.items[idx] if 0 <= idx < len(self.items) else None
+
+    def fill(self, items):
+        prior = (self.current() or {}).get("folder")
+        self.items = [x for x in items if x["client"] == self.key]
+        self.choice.blockSignals(True)
+        self.choice.clear()
+        for item in self.items:
+            self.choice.addItem(("● " if item.get("active") else "") + item["name"], item["folder"])
+            self.choice.setItemData(self.choice.count()-1, item["folder"], Qt.ItemDataRole.ToolTipRole)
+        index = self.choice.findData(prior) if prior else -1
+        if index < 0:
+            index = next((i for i, x in enumerate(self.items) if x.get("active")), 0)
+        self.choice.setCurrentIndex(index if self.items else -1)
+        self.choice.blockSignals(False)
+        self.choice.setVisible(len(self.items) > 1)
+        self.render()
+
+    def render(self):
+        item = self.current()
+        on = bool(item and item.get("active"))
+        cleanup = bool(item and item.get("identifier") and not on)
+        locked = bool(item and item["protect"])
+        self.toggle.setChecked(on)
+        self.repair.setVisible(cleanup)
+        self.repair.setText("Retirar entrada")
+        self.toggle.setEnabled(bool(item and not cleanup and not item["problem"]))
+        self.toggle.setToolTip("Desactivar Memory" if on else "Activar Memory")
+        self.status.setText("Activa" if on else "Sin acceso" if cleanup else "Desactivada" if item else "Sin perfil")
+        self.status.setStyleSheet("color:#86e2bd;" if on else "color:#bbbcc8;")
+        if not item:
+            text = "Abre el cliente una vez o usa la pestaña Por proyecto."
+        elif locked:
+            text = "Al activar, revisa los permisos de la carpeta."
+        elif cleanup:
+            text = "Se ha revocado el acceso. Revisa la entrada pendiente."
+        else:
+            text = item["problem"] or item["path"]
+        home = str(Path.home()) + "/"
+        if text.startswith(home):
+            text = "~/" + text[len(home):]
+        self.detail.setToolTip(text)
+        self.detail.setText(self.detail.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 365))
+        self.choice.setToolTip((item or {}).get("folder", ""))
+
+    def change(self, enabled):
+        # The switch reflects the broker result, never an optimistic write.
+        self.toggle.setChecked(not enabled)
+        if enabled and self.current()["protect"]:
+            self.fix()
+        else:
+            self.page.request("on" if enabled else "off", self.current())
+
+    def fix(self):
+        item = self.current()
+        if item.get("identifier"):
+            self.page.request("off", item)
+        elif item["protect"]:
+            paths = "\n".join(f"{p}   {mode:o} → {mode & ~0o020:o}" for p, _, _, mode in item["protect"])
+            message = ("Estas carpetas permiten que otros miembros del grupo escriban en ellas. "
+                       "Se quitará ese permiso solo en las rutas indicadas. El cambio se conserva "
+                       "al desactivar Memory. No se modificarán sus archivos ni subcarpetas.\n\n" + paths)
+            message += "\n\nDespués se comprobará el perfil y se activará Memory si es compatible."
+            if self.page.panel._confirm("Proteger carpetas y activar Memory", message, "Proteger y activar"):
+                self.page.request("protect_on", item)
+
+
+class QuickAccess(QWidget):
+    def __init__(self, panel):
+        super().__init__()
+        self.panel = panel
+        self.online = False
+        self.pending = None
+        self.setStyleSheet("""
+            QLabel#quickTitle {font-size:23px;font-weight:700;color:#f5f2f1;}
+            QLabel#clientName {font-size:17px;font-weight:600;color:#f2eff0;}
+            QLabel#hint {color:#b6b9c5;font-size:13px;}
+            QLabel#access {font-size:13px;font-weight:600;padding-left:9px;}
+            QLabel#change {color:#93e5c4;}
+            QFrame#clientRow {background:#202127;border:1px solid #393b44;border-radius:10px;}
+        """)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 18, 24, 12)
+        layout.setSpacing(10)
+        top = QHBoxLayout()
+        top.addWidget(label("Memoria general", "quickTitle"), 1)
+        self.reload = QPushButton("Actualizar")
+        self.reload.clicked.connect(self.refresh)
+        top.addWidget(self.reload)
+        layout.addLayout(top)
+        layout.addWidget(label("Los asistentes que actives podrán consultar y guardar notas en una misma "
+                               "memoria. Al desactivarlos, tus recuerdos se conservan.", "hint"))
+        self.rows = {}
+        for key, title in (("harness", "Harness"), ("hermes", "Hermes"), ("opencode", "OpenCode")):
+            item = ClientRow(self, key, title)
+            self.rows[key] = item
+            layout.addWidget(item)
+        self.message = label("", "change")
+        layout.addWidget(self.message)
+        layout.addStretch()
+        layout.addWidget(label("Si el cliente ya estaba abierto, vuelve a abrirlo para cargar los cambios. "
+                               "Para separar proyectos, usa Por proyecto.", "hint"))
+        self.timer = QTimer(self)
+        self.timer.setInterval(60000)
+        self.timer.timeout.connect(self.maintain)
+        self.timer.start()
+        self.status(False)
+
+    def status(self, online):
+        changed = self.online != online
+        self.online = online
+        self.setEnabled(online and not self.pending)
+        if not online:
+            self.message.setText("Inicia Memory para comprobar las conexiones.")
+        elif changed:
+            self.message.clear()
+            self.maintain()
+
+    def maintain(self):
+        if self.online and not self.pending:
+            self.request("scan" if self.isVisible() else "maintain")
+
+    def refresh(self):
+        self.request("scan")
+
+    def request(self, action, item=None):
+        if not self.online or self.pending:
+            return
+        self.pending = action
+        self.setEnabled(False)
+        if action != "maintain":
+            self.message.setText("Comprobando perfiles…" if action == "scan" else "Aplicando cambios…")
+        self.panel._send("general_memory", action=action, item=item)
+
+    def complete(self, value, error):
+        operation, self.pending = self.pending, None
+        self.setEnabled(self.online)
+        if error:
+            self.message.setStyleSheet("color:#ffac98;")
+            self.message.setText(error if error != "unavailable" else
+                "No se pudo completar. Comprueba los permisos y pulsa Actualizar.")
+            return
+        if operation == "maintain":
+            if self.isVisible():
+                self.refresh()
+            return
+        for row in self.rows.values():
+            row.fill(value)
+        self.message.setStyleSheet("color:#93e5c4;")
+        self.message.setText({"on": "Memory activada. Prueba «Recuerda que mi color favorito es el azul».",
+                              "off": "Memory desactivada. Se ha retirado el acceso.",
+                              "protect_on": "Permisos actualizados y Memory activada."}.get(operation, ""))
