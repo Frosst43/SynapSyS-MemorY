@@ -77,5 +77,5 @@ copy.addEventListener('click',async()=>{
   clearTimeout(reset);reset=setTimeout(()=>{label.textContent=initial},2500);
 });
 const other=$('[data-language]'), base=other.href;
-function language(){other.href=base+(['#demo','#start','#feedback'].includes(location.hash)?location.hash:'')}
+function language(){other.href=base+(['#demo','#platforms','#start','#feedback'].includes(location.hash)?location.hash:'')}
 window.addEventListener('hashchange',language);language();

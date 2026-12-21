@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SynapSyS-MemorY RC14 · Memoria local compartida para asistentes de IA</title>
-<meta name="description" content="Elige qué asistentes comparten tus notas locales. Guarda una decisión en Harness y recupérala desde Hermes u OpenCode.">
+<meta name="description" content="Memoria local compartida entre Harness, Hermes y OpenCode. Consulta qué incluye la RC14 y el estado del panel portátil para Linux, Windows y macOS.">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'none'">
 <link rel="canonical" href="https://frosst43.github.io/SynapSyS-MemorY/es/"><link rel="alternate" hreflang="en" href="https://frosst43.github.io/SynapSyS-MemorY/"><link rel="alternate" hreflang="es" href="https://frosst43.github.io/SynapSyS-MemorY/es/"><link rel="alternate" hreflang="x-default" href="https://frosst43.github.io/SynapSyS-MemorY/">
-<meta property="og:type" content="website"><meta property="og:title" content="SynapSyS-MemorY · Cambia de IA. Conserva tu memoria."><meta property="og:description" content="Elige qué asistentes comparten tus notas locales. Guarda una decisión en Harness y recupérala desde Hermes u OpenCode."><meta property="og:image" content="https://frosst43.github.io/SynapSyS-MemorY/assets/cover-es.png?v=14"><meta property="og:url" content="https://frosst43.github.io/SynapSyS-MemorY/es/"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="../assets/dragon.png"><link rel="stylesheet" href="../assets/site.css?v=14"><script defer src="../assets/site.js?v=14"></script>
+<meta property="og:type" content="website"><meta property="og:title" content="SynapSyS-MemorY · Cambia de IA. Conserva tu memoria."><meta property="og:description" content="Memoria local compartida entre Harness, Hermes y OpenCode. Consulta qué incluye la RC14 y el estado del panel portátil para Linux, Windows y macOS."><meta property="og:image" content="https://frosst43.github.io/SynapSyS-MemorY/assets/cover-es.png?v=14"><meta property="og:url" content="https://frosst43.github.io/SynapSyS-MemorY/es/"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../assets/dragon.png"><link rel="stylesheet" href="../assets/site.css?v=14.1"><script defer src="../assets/site.js?v=14.1"></script>
 </head>
 <body id="home"><a class="skip" href="#content">Ir al contenido</a>
 <header><div class="shell bar"><a class="brand" href="#home"><img src="../assets/dragon.png" width="36" height="36" alt="">SynapSyS-MemorY</a><nav aria-label="Principal">
-<a href="#demo">Demo</a><a href="#start">Guía rápida</a><a href="#feedback">Opiniones</a></nav>
+<a href="#demo">Demo</a><a href="#platforms">Compatibilidad</a><a href="#start">Guía rápida</a><a href="#feedback">Opiniones</a></nav>
 <div class="tools"><a class="lang" data-language href="../" hreflang="en" lang="en"><svg aria-hidden="true" focusable="false" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h20M12 2c-6 6-6 14 0 20 6-6 6-14 0-20M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z"/></svg>English</a><a class="git" href="https://github.com/Frosst43/SynapSyS-MemorY">GitHub <svg aria-hidden="true" focusable="false" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a></div></div></header>
 <main id="content">
 <section class="hero"><div class="shell intro">
@@ -20,7 +20,7 @@
 <h1>Cambia de IA.<br><em>Conserva tu memoria.</em></h1>
 <p class="lead">Elige qué asistentes comparten tus notas locales. Guarda una decisión en Harness y recupérala desde Hermes u OpenCode.</p>
 <div class="buttons"><a class="btn red" href="#start">Probar la RC14 <svg aria-hidden="true" focusable="false" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a href="#demo" class="btn dark" data-watch><svg aria-hidden="true" focusable="false" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16l13-8Z"/></svg> Ver demo</a></div>
-<div class="micro">Versión preliminar <b>·</b> Escritorio Linux <b>·</b> Windows CLI</div></div>
+<div class="micro"><a href="#platforms">Compatibilidad <span aria-hidden="true">↓</span></a><span>Linux, Windows y macOS</span></div></div>
 <div class="art" aria-hidden="true"><div class="field"></div><div class="orbit"><div class="marks"></div></div><div class="fire"></div><span class="plus one">+</span><span class="plus two">+</span><span class="plus three">+</span><span class="plus four">+</span></div>
 </div></section>
 <div class="scope"><div class="shell facts">
@@ -38,9 +38,26 @@
 </div></div>
 <dialog aria-label="Panel de escritorio"><form method="dialog"><button type="button" aria-label="Cerrar"><svg aria-hidden="true" focusable="false" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14M5 19 19 5"/></svg></button></form><img alt=""></dialog>
 </section>
+<section class="section shell platforms" id="platforms" aria-labelledby="platforms-title">
+<div class="eyebrow"><i></i>Compatibilidad</div>
+<h2 id="platforms-title">Linux, Windows y macOS</h2>
+<p class="sub">La descarga pública sigue siendo la RC14. La RC15-6 incorpora un panel portátil en desarrollo y todavía no está disponible para descargar.</p>
+<div class="platform-grid">
+<article class="platform"><h3>Linux</h3>
+<dl><dt>RC14 · Descarga actual</dt><dd>Panel completo y línea de comandos</dd>
+<dt>RC15-6 · En desarrollo</dt><dd><strong class="tested">Probado en Linux</strong><span>Panel portátil en Wayland</span></dd></dl></article>
+<article class="platform"><h3>Windows</h3>
+<dl><dt>RC14 · Descarga actual</dt><dd>Línea de comandos</dd>
+<dt>RC15-6 · En desarrollo</dt><dd><strong class="pending">Experimental</strong><span>Pendiente de pruebas en equipo real</span></dd></dl></article>
+<article class="platform"><h3>macOS</h3>
+<dl><dt>RC14 · Descarga actual</dt><dd>Sin versión para macOS</dd>
+<dt>RC15-6 · En desarrollo</dt><dd><strong class="pending">Experimental</strong><span>Pendiente de pruebas en equipo real</span></dd></dl></article>
+</div>
+<p class="platform-note">El panel portátil usa un cuaderno independiente y debe permanecer abierto. Puedes dar a cada asistente permiso de lectura o permitirle también guardar notas y relevos.</p>
+</section>
 <section class="section mid" id="start"><div class="shell">
 <div class="eyebrow"><i></i>Guía rápida</div>
-<h2>Pruébalo en tu equipo.</h2>
+<h2>Prueba la RC14 en tu equipo.</h2>
 <p class="sub">Usa un perfil privado de prueba y notas ficticias. Antes de actualizar, haz una copia de la base y cierra las sesiones activas.</p>
 <div class="install"><div><h3>Elige una descarga</h3>
 <a class="entry" href="https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc14/synapsys-memory_1.0.0rc14_all.deb"><span><strong>Panel de escritorio</strong><small>Debian 13 · Ubuntu/Kubuntu 26.04 · .deb</small></span><svg aria-hidden="true" focusable="false" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
