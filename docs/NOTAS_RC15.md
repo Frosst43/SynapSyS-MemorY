@@ -2,6 +2,41 @@
 
 Candidata local de evaluación. [Instalación, interruptores, privacidad y sesiones](NOTAS_RC14.md).
 
+## Panel portátil de evaluación
+
+Linux conserva el panel completo al abrir `synapsys-memory-panel`. El comando `synapsys-memory-panel --portable` abre el panel independiente. Es el panel predeterminado del lanzador en Windows y macOS. El resto de esta guía describe el escritorio completo de Linux.
+
+| Plataforma | Carpeta privada del panel portátil | Estado de esta revisión |
+| --- | --- | --- |
+| Linux | `$XDG_DATA_HOME/SynapSyS-MemorY-Native` o `~/.local/share/SynapSyS-MemorY-Native` | Prueba local con Wayland |
+| Windows | `%LOCALAPPDATA%\SynapSyS-MemorY-Native` | Experimental, pendiente de ejecución en Windows |
+| macOS | `~/Library/Application Support/SynapSyS-MemorY-Native` | Experimental, pendiente de ejecución en macOS |
+
+Instala la rueda local con el extra de escritorio en una instalación de Python que permita paquetes de usuario. Requiere SQLite FTS5, PySide6 Essentials y PyYAML. Usa Python 3.13 o posterior en Windows para la creación de directorios privados en NTFS. En macOS y Linux se requiere Python 3.11 o posterior. Si tu distribución gestiona Python, respeta sus restricciones. En Debian usa el paquete del sistema. Los comandos de pip pueden descargar dependencias. El directorio de comandos de Python debe estar en PATH.
+
+```powershell
+py -3.13 -m pip install --user "./synapsys_memory-1.0.0rc15-py3-none-any.whl[panel]"
+synapsys-memory-panel
+```
+
+```sh
+python3 -m pip install --user "./synapsys_memory-1.0.0rc15-py3-none-any.whl[panel]"
+synapsys-memory-panel --portable
+```
+
+1. Elige Harness, Hermes, OpenCode, su formato clásico u otro cliente MCP por stdio. El acceso empieza desactivado. Decide si además de leer puede crear notas y relevos. Pulsa **Autorizar acceso**.
+2. Copia el fragmento e incorpóralo a un perfil de prueba de confianza. Conserva las demás entradas. Reinicia el cliente. El permiso indica autorización, no confirma que el asistente se haya conectado.
+3. Prueba `memory_remember` y `memory_recall` con una nota ficticia. Para continuar en otro cliente usa `memory_handoff` y `memory_resume`. Todos los perfiles autorizados comparten el mismo cuaderno. Evita secretos y datos de proyectos privados.
+4. **Revocar acceso** invalida el enlace incluso en un proceso abierto. Para cambiar el permiso revoca, vuelve a autorizar y sustituye el fragmento. Al cerrar el panel se suspenden las conexiones. Al reabrirlo se recuperan los permisos conservados. Antes de desinstalar, revoca los permisos y retira los fragmentos. Desinstala la rueda con el mismo Python y `-m pip uninstall synapsys-memory`. Se conserva la carpeta de datos.
+
+Este panel usa un cuaderno independiente. No importa ni modifica las bases del escritorio Linux ni los perfiles. Solo el propietario del panel abre SQLite en este flujo. El conector usa un canal local y comprueba el permiso en cada operación. El enlace apunta a un archivo privado. No compartas ese archivo ni la carpeta de datos. Un programa que corre con tu misma cuenta y puede leer tus archivos no queda aislado. Usa únicamente clientes de confianza. Si la carpeta no supera la comprobación de permisos, se detiene el arranque. No se corrigen permisos existentes automáticamente.
+
+La gestión automática de perfiles, las acciones entre proyectos, el servicio en segundo plano, la restauración gráfica y los diagnósticos completos siguen en el panel de Linux. Esta rueda no incluye instaladores MSI o DMG. Para validar una máquina real con las dependencias ya instaladas, ejecuta desde el código fuente `python tests/check_native_install.py RUTA_A_LA_RUEDA`. Instala en una carpeta temporal sin red, prueba los lanzadores y los permisos y retira esa copia. Requiere una sesión gráfica real.
+
+**English.** Run `synapsys-memory-panel --portable` for the separate shared notebook. Windows and macOS default to this experimental panel and still need native validation. Choose a trusted client, grant read-only or read-and-create access and merge the snippet into its MCP settings. Keep the panel open. Revoke access to invalidate a link permanently. Closing pauses access, reopening restores authorized links. Linux retains the full desktop by default.
+
+## Escritorio completo de Linux
+
 1. Activa dos perfiles privados de prueba desde **Conexiones**. Vuelve a abrir sus clientes si hace falta.
 2. En un chat escribe «Guarda un relevo compartido. Decisión: formato PDF. Hecho: portada revisada. Siguiente paso: comprobar el índice».
 3. En otro asistente abre un chat nuevo y escribe solo «continúa». Comprueba las tres referencias. La respuesta debe presentar el estado sin ejecutar acciones.
@@ -45,7 +80,7 @@ La restauración requiere el servicio actualizado y una base legible o ausente. 
 
 ## Instalar, actualizar y desinstalar en Linux
 
-Esta revisión Debian es **1.0.0~rc15-5**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
+Esta revisión Debian es **1.0.0~rc15-6**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
 
 ### Actualizar
 

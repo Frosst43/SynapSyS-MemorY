@@ -20,7 +20,7 @@ def build(wheel: Path, output: Path) -> Path:
     if match is None:
         raise ValueError("Selecciona una rueda universal de synapsys-memory.")
     version = match[1]
-    debian_version = version.replace("rc", "~rc") + "-5"
+    debian_version = version.replace("rc", "~rc") + "-6"
     output.mkdir(parents=True, exist_ok=True)
     destination = output / f"synapsys-memory_{version}_all.deb"
     if destination.exists():
@@ -57,7 +57,7 @@ def build(wheel: Path, output: Path) -> Path:
                 command = root / "usr/bin" / name
                 command.parent.mkdir(parents=True, exist_ok=True)
                 header = "#!/usr/bin/python3\n"
-                if name == "synapsys-memory-desktop":
+                if name in ("synapsys-memory-desktop", "synapsys-memory-native"):
                     # Load the sibling package even if the client clears the environment.
                     # Never import plugins or modules from the client's working directory.
                     header = ("#!/usr/bin/python3 -IB\nimport sys\nfrom pathlib import Path\n"
@@ -85,7 +85,7 @@ def build(wheel: Path, output: Path) -> Path:
             "Maintainer: Frosst43 <310938143+Frosst43@users.noreply.github.com>\n"
             f"Installed-Size: {installed_size}\n"
             "Depends: python3 (>= 3.11), python3-pyside6.qtcore (>= 6.8), "
-            "python3-pyside6.qtgui (>= 6.8), python3-pyside6.qtwidgets (>= 6.8), "
+            "python3-pyside6.qtgui (>= 6.8), python3-pyside6.qtnetwork (>= 6.8), python3-pyside6.qtwidgets (>= 6.8), "
             "systemd, dbus-user-session, python3-yaml, pkexec\n"
             "Homepage: https://github.com/Frosst43/SynapSyS-MemorY\n"
             "Description: Memoria local y panel de administracion de SynapSyS\n"

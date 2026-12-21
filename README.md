@@ -26,6 +26,7 @@ La conexión portátil de Linux funciona con interfaces MCP por stdio. Elige el 
 
 | Quiero… | Plataforma | Por dónde empezar |
 | --- | --- | --- |
+| Probar el panel portátil y sus conexiones MCP | Linux · Windows y macOS pendientes de validación nativa | [Instalación y límites](docs/NOTAS_RC15.md#panel-portátil-de-evaluación) |
 | Guardar y buscar recuerdos desde la terminal | Linux o Windows | [Instalar en Linux](#linux) · [Instalar en Windows](#windows) |
 | Instalar Memory desde el escritorio | Ubuntu/Kubuntu 26.04 o Debian 13 | [Instalador gráfico](#instalador-gráfico) |
 | Usar recuerdos de proyecto desde DeepSeek Harness | Linux | [Conectar Harness](docs/HARNESS.md#instalar-la-versión-para-harness) |
@@ -84,7 +85,7 @@ Si tu distribución tiene una carpeta compartida por el grupo en esa ruta y la C
 
 ## Windows
 
-En Windows puedes usar el motor SQLite, la CLI y sus copias de seguridad. Las integraciones con el broker, el panel, Hermes y Bubblewrap de esta versión requieren Linux.
+En Windows puedes usar el motor SQLite, la CLI y sus copias de seguridad. El [panel portátil experimental](docs/NOTAS_RC15.md#panel-portátil-de-evaluación) tiene un cuaderno independiente y conectores MCP. El panel avanzado y sus servicios siguen disponibles en Linux.
 
 Instala Python 3.11 o posterior con SQLite FTS5 y el lanzador `py`. Abre PowerShell y ejecuta estos comandos.
 

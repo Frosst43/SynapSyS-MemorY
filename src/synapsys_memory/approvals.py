@@ -14,10 +14,9 @@ from .secureio import canonical_path, _sqlite_directory
 from .store import MemoryStore, read_approved_bodies
 from .cross_query import bounded_extracts, MAX_QUERY_CHARS
 
-ROUTING = "project-routing-v1"
-LINK_READ = "linked-read-v1"
+from .review_features import ROUTING, LINK_READ, FEATURE
 
-FEATURE = "owner-review-v1"
+
 TTL = 45
 DATA = {"propose": {"destination", "operation", "text", "filename", "memory_id"},
         "proposal_poll": {"request_id"}, "proposal_cancel": {"request_id"}}

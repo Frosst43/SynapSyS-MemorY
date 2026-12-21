@@ -31,6 +31,7 @@ synapsys-memory = "synapsys_memory.cli:main"
 synapsys-memory-mcp = "synapsys_memory.mcp_server:main"
 synapsys-memory-connect = "synapsys_memory.portable:main"
 synapsys-memory-desktop = "synapsys_memory.desktop_stdio:main"
+synapsys-memory-native = "synapsys_memory.native_connect:main"
 synapsys-memory-pair = "synapsys_memory.pair:main"
 synapsys-memory-harness = "synapsys_memory.harness:main"
 synapsys-memory-harness-gateway = "synapsys_memory.harness_gateway:gateway_main"
@@ -40,7 +41,7 @@ synapsys-memory-sandbox = "synapsys_memory.sandbox:main"
 synapsys-memory-hermes = "synapsys_memory.hermes_adapter:main"
 
 [project.gui-scripts]
-synapsys-memory-panel = "synapsys_memory.admin_panel:main"
+synapsys-memory-panel = "synapsys_memory.panel_entry:main"
 
 [tool.setuptools.package-data]
 synapsys_memory = ["integrations/*.patch", "integrations/HERMES-LICENSE", "integrations/HERMES_PROJECT_GUIDE.md", "assets/*.png", "integrations/harness/*.mjs"]
