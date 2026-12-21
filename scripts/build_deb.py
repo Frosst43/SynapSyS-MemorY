@@ -20,7 +20,7 @@ def build(wheel: Path, output: Path) -> Path:
     if match is None:
         raise ValueError("Selecciona una rueda universal de synapsys-memory.")
     version = match[1]
-    debian_version = version.replace("rc", "~rc")
+    debian_version = version.replace("rc", "~rc") + "-1"
     output.mkdir(parents=True, exist_ok=True)
     destination = output / f"synapsys-memory_{version}_all.deb"
     if destination.exists():
@@ -86,7 +86,7 @@ def build(wheel: Path, output: Path) -> Path:
             f"Installed-Size: {installed_size}\n"
             "Depends: python3 (>= 3.11), python3-pyside6.qtcore (>= 6.8), "
             "python3-pyside6.qtgui (>= 6.8), python3-pyside6.qtwidgets (>= 6.8), "
-            "systemd, dbus-user-session, python3-yaml\n"
+            "systemd, dbus-user-session, python3-yaml, pkexec\n"
             "Homepage: https://github.com/Frosst43/SynapSyS-MemorY\n"
             "Description: Memoria local y panel de administracion de SynapSyS\n"
             " Guarda y consulta recuerdos por proyecto en SQLite. El primer arranque\n"

@@ -33,7 +33,7 @@ En **Copias** puedes activar una copia local cada 24 horas. La opción viene apa
 
 Las copias contienen los registros de todos los espacios y proyectos, incluidos los relevos y las fechas de caducidad. Se guardan en una carpeta privada junto a la base, por defecto `~/.local/state/synapsys-memory/memory.sqlite3.backups`. No incluyen la configuración, las sesiones, los archivos de claves ni el historial de auditoría. Los secretos que escribas dentro de un recuerdo sí se copian. Los archivos no están cifrados. No compartas la carpeta, mantén los agentes sin acceso a ella y protege el disco.
 
-Se conservan por separado las últimas 7 copias diarias, 5 manuales y 3 anteriores a una restauración. Se rotan por cantidad, sin caducidad por días. Desactivar la función conserva las copias existentes. Borrar un recuerdo de Memory no lo borra de las copias. Una copia en el mismo disco no cubre la pérdida del equipo o del disco.
+Se conservan por separado las últimas 7 copias diarias, 5 manuales, 3 de instalación y 3 anteriores a una restauración. Se rotan por cantidad, sin caducidad por días. Desactivar la función conserva las copias existentes. Borrar un recuerdo de Memory no lo borra de las copias. Una copia en el mismo disco no cubre la pérdida del equipo o del disco.
 
 1. Pausa tus chats. Elige la fecha y pulsa **Verificar**. Memory revisa la suma SHA-256, la estructura y la integridad SQLite. La suma sirve para detectar daños accidentales.
 2. Pulsa **Restaurar…** y revisa el recuento. **Cancelar** es la opción predeterminada. Aceptar reemplaza todos los proyectos, también los que hayas creado después. Puede recuperar recuerdos borrados. No se combinan bases.
@@ -41,4 +41,24 @@ Se conservan por separado las últimas 7 copias diarias, 5 manuales y 3 anterior
 
 La restauración requiere el servicio actualizado y una base legible o ausente. Si la base actual está dañada, conserva todos sus archivos y las copias por separado antes de intentar repararla. El panel solo utiliza el formato de copias que genera esta función. Una copia completa de la CLI tiene otro formato.
 
-**English.** In **Copias**, opt into daily local backups or choose **Crear copia**. The desktop service runs the schedule even when the window is closed. Select a snapshot, choose **Verificar**, then **Restaurar…** to review and confirm replacement of all projects. The previous state is saved first. Snapshots are unencrypted and may retain deleted memories. The last 7 daily, 5 manual and 3 pre-restore snapshots are kept separately.
+**English.** In **Copias**, opt into daily local backups or choose **Crear copia**. The desktop service runs the schedule even when the window is closed. Select a snapshot, choose **Verificar**, then **Restaurar…** to review and confirm replacement of all projects. The previous state is saved first. Snapshots are unencrypted and may retain deleted memories. The last 7 daily, 5 manual, 3 installation and 3 pre-restore snapshots are kept separately.
+
+## Instalar, actualizar y desinstalar en Linux
+
+Esta revisión Debian es **1.0.0~rc15-1**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
+
+### Actualizar
+
+Pausa los chats. En **Instalación → Elegir paquete…** selecciona el nuevo archivo oficial. Se comprueban el nombre, la arquitectura y que la versión sea posterior. Esas comprobaciones no autentican al autor. Se guarda una copia verificada de los recuerdos y se abre el gestor de aplicaciones. Si tu escritorio abre un visor de archivos, elige «Abrir con» y tu instalador Debian. Confirma la actualización en el gestor. Cierra el panel anterior y abre el nuevo. Si el servicio sigue en otra versión, la pestaña **Instalación** permite guardar otra copia y reiniciarlo. Reabre los clientes para renovar las conexiones y revisa los permisos de proyecto.
+
+Si vienes de RC14 o de una revisión que aún no tiene esta pestaña, abre el .deb con el gestor del sistema. El paquete cambia los archivos de programa y deja los datos en su sitio. En el panel nuevo pulsa **Reiniciar servicio…** si lo indica. La copia de esta ruta se genera al aplicar el servicio desde el panel, después de actualizar el paquete. Conserva una copia independiente antes de actualizar desde versiones antiguas.
+
+### Desinstalar y volver a instalar
+
+1. Cierra los chats. Apaga los interruptores de **Conexiones** y retira los vínculos de **Por proyecto**. Si aún hay sesiones, espera a su cierre o revoca sus permisos.
+2. En **Instalación → Desinstalar…**, revisa el aviso. La acción detiene tu servicio y crea una copia verificada. Si no puede crearla, se interrumpe la retirada. Confirma el permiso en la ventana del sistema. El paquete se retira para todos los usuarios. En equipos compartidos coordina antes el cierre de los demás servicios. Cada cuenta conserva su información local.
+3. Para volver, instala el paquete oficial y abre **Administración**. Pulsa **Reactivar Memory**. Se comprueban los registros conservados y se mantienen la clave y la política de consultas. Puedes cambiar el inicio automático. Activa de nuevo los perfiles que quieras utilizar.
+
+El proceso guiado conserva la unidad de usuario desactivada, la clave en `~/.config/synapsys-memory/` y la base y copias en `~/.local/state/synapsys-memory/`. No borra datos privados. Eliminar directamente el paquete por otros medios no ejecuta la preparación del panel. Una instalación personalizada o una unidad modificada requiere su propio procedimiento de mantenimiento. Si el sistema rechaza la retirada, comprueba el estado antes de repetir. La pestaña de instalación solo se ofrece en el panel Debian de la cuenta local con las rutas predeterminadas.
+
+**English.** Install the official .deb with your desktop package manager. In **Instalación**, select a newer package to save a verified copy before opening the installer. Reopen the panel after the update and restart the service if prompted. Disconnect clients before guided removal. The system removes the program for all users. Private memory, keys and snapshots stay in each home directory. Install again and choose **Reactivar Memory** to resume.

@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QHBoxLayout, QListWidget, QListWidgetItem, QVBoxLa
 from .admin_panel import _button, _date, _label, _text
 from .quick_access import Switch
 
-KINDS = {"manual": "Manual", "daily": "Diaria", "undo": "Antes de restaurar"}
+KINDS = {"manual": "Manual", "daily": "Diaria", "undo": "Antes de restaurar", "install": "Instalación"}
 
 
 class BackupPanel(QWidget):
@@ -30,7 +30,7 @@ class BackupPanel(QWidget):
         top.addWidget(self.create)
         layout.addLayout(top)
         help_text = _label("Incluye los recuerdos de todos los proyectos. Las copias locales son privadas y "
-                           "sin cifrar. Se conservan las últimas 7 diarias, 5 manuales y 3 previas a restauraciones.", "hint")
+                           "sin cifrar. Se conservan las últimas 7 diarias, 5 manuales, 3 de instalación y 3 previas a restauraciones.", "hint")
         help_text.setWordWrap(True)
         layout.addWidget(help_text)
         self.schedule = _label("")

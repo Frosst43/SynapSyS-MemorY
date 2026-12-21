@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import sys
+import subprocess
 import time
 import unicodedata
 
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 from .admin_panel_client import PanelClient
 from .store import MemoryConflictError
 from .profile_edit import ProfileError
+from .maintenance import MaintenanceError
 
 PAGE = 30
 ROLE = Qt.ItemDataRole.UserRole
@@ -176,6 +178,11 @@ class _Worker(QObject):
             if operation == 'status':
                 mode = self.client.refresh()
                 value = (mode, self.client.error)
+            elif operation == 'package_action':
+                from .maintenance import manage
+                value = manage(self.client, **args)
+            elif operation == 'package_version':
+                value = self.client._rpc('capabilities').get('desktop_build')
             elif operation == 'general_memory':
                 from .general import manage_general
                 value = manage_general(self.client, **args)
@@ -191,7 +198,7 @@ class _Worker(QObject):
                         break
             else:
                 value = getattr(self.client, operation)(**args)
-        except ProfileError as exc:
+        except (ProfileError, MaintenanceError) as exc:
             self.finished.emit(ticket, operation, None, str(exc))
         except MemoryConflictError:
             self.finished.emit(ticket, operation, None, 'conflict')
@@ -287,10 +294,12 @@ class AdminPanel(QMainWindow):
     dispatch = Signal(int, str, object)
     shutdown = Signal()
 
-    def __init__(self, client_factory=PanelClient.default, *, allow_service_start=False, poll_ms=6000, harness_registry=None):
+    def __init__(self, client_factory=PanelClient.default, *, allow_service_start=False, poll_ms=6000, harness_registry=None, package=False):
         super().__init__()
         self.setWindowTitle('SynapSyS-MemorY · Administración')
         self.resize(990, 650)
+        self.package = package
+        self.installation = None
         self.allow_start = allow_service_start
         self.harness_registry = harness_registry
         self.mode = 'loading'
@@ -403,6 +412,10 @@ class AdminPanel(QMainWindow):
         from .backup_panel import BackupPanel
         self.backups = BackupPanel(self)
         self.tabs.addTab(self.backups, 'Copias')
+        if self.package:
+            from .installation_panel import Installation
+            self.installation = Installation(self)
+            self.tabs.addTab(self.installation, 'Instalación')
         self.connections.status(False)
         self.notice = _label('', 'notice')
         self.notice.setWordWrap(True)
@@ -522,6 +535,8 @@ class AdminPanel(QMainWindow):
         self.connections.status(mode == 'online')
         self.quick.status(mode == 'online')
         self.backups.status(mode == 'online')
+        if self.installation:
+            self.installation.check(mode == 'online')
         if mode == 'error':
             self.notice.setText(_text(reason) or 'No se pudo acceder a Memory.')
         self._controls()
@@ -531,6 +546,12 @@ class AdminPanel(QMainWindow):
         if self._closing or self._latest.get(op) != ticket:
             return
         self._latest.pop(op, None)
+        if op == 'package_version':
+            self.installation.version_result(value, error)
+            return
+        if op == 'package_action':
+            self.installation.complete(value, error)
+            return
         if op == 'backups':
             self.backups.complete(value, error)
             return
@@ -794,6 +815,9 @@ class AdminPanel(QMainWindow):
         self._refresh()
 
     def closeEvent(self, event):
+        if self.installation and self.installation.pending:
+            event.ignore()
+            return
         if self._thread.isRunning():
             event.ignore()
             if not self._closing:
@@ -823,21 +847,32 @@ def main(argv=None):
     _apply_dark_theme(application)
     application.setDesktopFileName('org.synapsys.MemoryPanel')
     application.setWindowIcon(QIcon(str(Path(__file__).with_name('assets') / 'org.synapsys.MemoryPanel.png')))
-    if not any(paths):
-        from .setup_wizard import SetupDialog, needs_setup
-        if needs_setup():
-            dialog = SetupDialog()
-            if dialog.exec() != SetupDialog.DialogCode.Accepted:
-                return 0
     factory = (lambda: PanelClient(*paths)) if all(paths) else PanelClient.default
     uid = os.geteuid()
     runtime = Path(f'/run/user/{uid}')
     local_defaults = (not any(paths) and Path.home() == Path(pwd.getpwuid(uid).pw_dir)
                       and Path(os.environ.get('XDG_RUNTIME_DIR', runtime)) == runtime
                       and Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) == Path.home() / '.config')
+    from .maintenance import installed, reactivation
+    from .setup_wizard import SetupDialog, needs_setup
+    package = False
+    if not any(paths):
+        try:
+            package = local_defaults and installed()
+            client = PanelClient.default()
+            resume = reactivation(client) if package else None
+            if resume or needs_setup() or (package and not (client.admin_key_file.parent.parent /
+                    'systemd/user/synapsys-memory-broker.service').exists()):
+                dialog = SetupDialog(resume=resume)
+                if dialog.exec() != SetupDialog.DialogCode.Accepted:
+                    return 0
+        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
+            QMessageBox.warning(None, 'Instalación de Memory',
+                'No se pudo verificar la instalación. Comprueba el paquete y la configuración del servicio.')
+            return 1
     from .harness import DEFAULT_REGISTRY
     registry = args.harness_registry or (DEFAULT_REGISTRY if not any(paths) and DEFAULT_REGISTRY.is_file() else None)
-    panel = AdminPanel(factory, allow_service_start=local_defaults, harness_registry=registry)
+    panel = AdminPanel(factory, allow_service_start=local_defaults, harness_registry=registry, package=package)
     panel.show()
     return application.exec()
 

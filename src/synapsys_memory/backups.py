@@ -12,8 +12,8 @@ import time
 from .secureio import canonical_path, _private_stat, _sqlite_directory, reserve_private
 from .store import MemoryStore, SCHEMA_VERSION
 
-KEEP = {"daily": 7, "manual": 5, "undo": 3}
-NAME = re.compile(r"(\d{19})-(daily|manual|undo)-([a-f0-9]{64})\.sqlite3")
+KEEP = {"daily": 7, "manual": 5, "undo": 3, "install": 3}
+NAME = re.compile(r"(\d{19})-(daily|manual|undo|install)-([a-f0-9]{64})\.sqlite3")
 FIELDS = ("row_id,uid,space,project,kind,title,body,tags_json,source,importance,"
           "created_ms,updated_ms,expires_ms,fingerprint,revision")
 SCHEMA = f"CREATE TABLE snapshot({FIELDS}, PRIMARY KEY(row_id), UNIQUE(uid))"

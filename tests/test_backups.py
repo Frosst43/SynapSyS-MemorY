@@ -75,6 +75,7 @@ class Snapshots(unittest.TestCase):
             self.b.run("enable")
             for _ in range(8):
                 self.b.tick()
+                self.b._save("install")
                 manual = self.b.run("create")["created"]
                 self.b.run("restore", name=manual)
         items = self.b.run("list")["items"]

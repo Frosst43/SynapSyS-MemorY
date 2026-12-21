@@ -39,8 +39,10 @@ Archivo local del panel · `synapsys-memory_1.0.0rc15_all.deb`. El asistente de 
 2. Busca **SynapSyS-MemorY — Administración** en el menú de aplicaciones y ábrelo.
 3. En el asistente, elige el arranque automático y las consultas con aprobación, y pulsa **Activar Memory**.
 
-El panel se abrirá con una base vacía. Memory continúa funcionando cuando cierras la ventana.
-En una instalación ya configurada se abre el panel habitual.
+La primera instalación crea una base privada. Al reinstalar se conservan los recuerdos.
+En **Instalación** puedes elegir un paquete posterior, reiniciar el servicio y desinstalar el programa
+con una copia de protección. El sistema pide autorización para retirar el programa del equipo.
+[Actualizar, desinstalar y reactivar](docs/NOTAS_RC15.md#instalar-actualizar-y-desinstalar-en-linux).
 
 El instalador usa las bibliotecas de Python y Qt de la distribución. Para otras distribuciones
 Linux o para usar la CLI en Windows, puedes instalar el paquete de Python que aparece a continuación.

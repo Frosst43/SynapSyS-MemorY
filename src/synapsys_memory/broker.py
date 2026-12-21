@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 from .admin_reader import AdminReader
+from .maintenance import BUILD
 from .backups import Backups
 from .cross_query import CrossQueryPolicy, CrossQueryQueue
 from .denial_audit import MAX_DENIALS, DenialTrail
@@ -523,7 +524,7 @@ class BrokerDaemon:
             if action == "capabilities":
                 if args or set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Solicitud de capacidades no válida")
-                return {"protocol": 1, "instance": self._instance_id,
+                return {"protocol": 1, "instance": self._instance_id, "desktop_build": BUILD,
                         # rc8 anuncia el rastro de denegaciones como capacidad
                         # aditiva: los clientes rc7 lo ignoran sin romperse.
                         "features": ["project-grants", "session-revocation",
