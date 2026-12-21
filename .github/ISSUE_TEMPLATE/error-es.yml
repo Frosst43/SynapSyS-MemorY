@@ -1,0 +1,35 @@
+name: "Notificar un fallo · Español"
+description: "Describe un problema reproducible de Memory."
+title: "[Fallo] "
+body:
+  - type: markdown
+    attributes:
+      value: "**Formulario público.** Usa datos ficticios. Omite claves, rutas, datos personales y chats reales. [Comunica problemas de seguridad en privado](https://github.com/Frosst43/SynapSyS-MemorY/security/advisories/new)."
+  - type: input
+    id: environment
+    attributes:
+      label: "Entorno de prueba"
+      description: "Sistema operativo, versión de Memory y paquete. Si usaste un cliente, añade su nombre y versión."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Pasos para reproducirlo"
+      description: "Describe el ejemplo más sencillo que puedas con datos ficticios."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Resultado esperado"
+      description: "¿Qué esperabas ver?"
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: "Resultado obtenido"
+      description: "¿Qué ocurrió? Añade solo un error breve sin datos privados si hace falta."
+    validations:
+      required: true

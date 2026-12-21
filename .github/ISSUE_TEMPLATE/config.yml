@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "RC9 discussion · Conversación sobre la RC9"
+    url: https://github.com/Frosst43/SynapSyS-MemorY/discussions/14
+    about: "Questions and informal feedback · Dudas y comentarios"
+  - name: "Private security report · Aviso privado de seguridad"
+    url: https://github.com/Frosst43/SynapSyS-MemorY/security/advisories/new
+    about: "Report sensitive issues privately · Comunica problemas sensibles en privado"

@@ -1,0 +1,35 @@
+name: "Share a test result · English"
+description: "Tell us how the RC9 trial went, including successful runs."
+title: "[RC9 test] "
+body:
+  - type: markdown
+    attributes:
+      value: "**Public form.** Use invented data. Remove keys, paths, personal details and real chats. [Report security issues privately](https://github.com/Frosst43/SynapSyS-MemorY/security/advisories/new)."
+  - type: input
+    id: environment
+    attributes:
+      label: "Test environment"
+      description: "OS, Memory version and package. Include the client and version if relevant."
+    validations:
+      required: true
+  - type: textarea
+    id: trial
+    attributes:
+      label: "What did you try?"
+      description: "For example, the Atlas and Boreal demo or a new chat with a saved project summary."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "What worked and what changed?"
+      description: "Did Boreal return an empty list? Did Atlas retrieve the original note?"
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: "One improvement"
+      description: "What could make the experience easier?"
+    validations:
+      required: false

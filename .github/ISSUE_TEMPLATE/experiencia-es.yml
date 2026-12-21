@@ -1,0 +1,35 @@
+name: "Compartir una prueba · Español"
+description: "Cuéntanos cómo fue la prueba de la RC9, incluso si todo salió bien."
+title: "[Prueba RC9] "
+body:
+  - type: markdown
+    attributes:
+      value: "**Formulario público.** Usa datos ficticios. Omite claves, rutas, datos personales y chats reales. [Comunica problemas de seguridad en privado](https://github.com/Frosst43/SynapSyS-MemorY/security/advisories/new)."
+  - type: input
+    id: environment
+    attributes:
+      label: "Entorno de prueba"
+      description: "Sistema operativo, versión de Memory y paquete. Si usaste un cliente, añade su nombre y versión."
+    validations:
+      required: true
+  - type: textarea
+    id: trial
+    attributes:
+      label: "¿Qué has probado?"
+      description: "Por ejemplo, la demo de Atlas y Boreal o un chat nuevo con un resumen guardado."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "¿Qué funcionó y qué cambió?"
+      description: "¿Boreal devolvió una lista vacía? ¿Atlas recuperó la nota original?"
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: "Una mejora"
+      description: "¿Qué te habría facilitado la prueba?"
+    validations:
+      required: false

@@ -1,0 +1,35 @@
+name: "Report a bug · English"
+description: "Describe a reproducible problem with Memory."
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "**Public form.** Use invented data. Remove keys, paths, personal details and real chats. [Report security issues privately](https://github.com/Frosst43/SynapSyS-MemorY/security/advisories/new)."
+  - type: input
+    id: environment
+    attributes:
+      label: "Test environment"
+      description: "OS, Memory version and package. Include the client and version if relevant."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Give the smallest example you can using sample data."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected result"
+      description: "What did you expect to see?"
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: "Actual result"
+      description: "What happened? Include only a short, sanitized error if needed."
+    validations:
+      required: true
