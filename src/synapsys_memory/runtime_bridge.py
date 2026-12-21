@@ -67,6 +67,9 @@ def _function_tool(value: object) -> bool:
 
 def _chat_body(raw: bytes, model: str) -> bytes:
     value = strict_json_loads(raw)
+    # Harness explicitly opts out of provider storage. Never accept store=true.
+    if isinstance(value, dict) and value.get("store") is False:
+        del value["store"]
     if not isinstance(value, dict) or value.get("model") != model or set(value) - _CHAT_FIELDS:
         raise ValueError("Chat request outside runtime policy")
     messages = value.get("messages")
@@ -121,6 +124,7 @@ class _HostServer(_LimitedThreads, UnixStreamServer):
     def __init__(self, path: Path, port: int, model: str) -> None:
         self.port = validate_port(port)
         self.model = validate_model(model)
+        self.resume = None
         self.last_progress = float("-inf")
         super().__init__(str(path), _ChatHandler)
 
@@ -173,6 +177,8 @@ class _ChatHandler(BaseHTTPRequestHandler):
             self.send_error(403, "Request outside runtime policy")
             return
 
+        if self.server.resume is not None and self.server.resume.intercept(self, body):
+            return
         upstream = HTTPConnection(LOOPBACK, self.server.port, timeout=IO_TIMEOUT)
         started = False
         try:
@@ -228,7 +234,11 @@ class _LoopbackServer(_LimitedThreads, TCPServer):
 class RuntimeBridge:
     """Own one Unix listener and its in-flight connections for a session."""
 
-    def __init__(self, path: Path, port: int, model: str):
+    def __init__(self, path: Path, port: int, model: str, *, hermes_resume=False, binding=None):
+        if binding is not None and hermes_resume:
+            raise ValueError("Choose just one handoff policy")
+        self.binding = binding
+        self.hermes_resume = hermes_resume
         self.path = path
         self.port = port
         self.model = model
@@ -241,7 +251,9 @@ class RuntimeBridge:
             [sys.executable, "-IB", "-c",
              "import runpy,sys;sys.path.insert(0,sys.argv.pop(1));"
              "runpy.run_module('synapsys_memory.runtime_bridge',run_name='__main__')",
-             str(_PACKAGE_ROOT), "host", str(self.path), str(self.port), self.model],
+             str(_PACKAGE_ROOT), "host", str(self.path), str(self.port), self.model,
+             *(["--hermes-resume"] if self.hermes_resume else []),
+             *(["--binding", *map(str, self.binding)] if self.binding is not None else [])],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             close_fds=True, umask=0o077, env={"PATH": os.defpath, "LANG": "C.UTF-8"},
         )
@@ -268,11 +280,18 @@ class RuntimeBridge:
         self.process = None
 
 
-def _serve_host(path: Path, port: int, model: str) -> None:
+def _serve_host(path: Path, port: int, model: str, *, hermes_resume=False, binding=None) -> None:
     # The controller's pipe is a lease. EOF tears down even in-flight requests.
     with _HostServer(path, port, model) as server:
         try:
             path.chmod(0o600)
+            if hermes_resume:
+                from .hermes_resume import Resume
+                server.resume = Resume(path.parent)
+            elif binding is not None:
+                from .hermes_resume import FirstTurn
+                data, token_file, client_id, space, project = binding
+                server.resume = FirstTurn(Path(data), Path(token_file), client_id, space, project)
             server.timeout = 0
             print("READY", flush=True)
             os.set_blocking(sys.stdout.fileno(), False)
@@ -303,11 +322,14 @@ def main() -> int:
     host.add_argument("path", type=Path)
     host.add_argument("port", type=int)
     host.add_argument("model")
+    policy = host.add_mutually_exclusive_group()
+    policy.add_argument("--hermes-resume", action="store_true")
+    policy.add_argument("--binding", nargs=5, metavar=("SOCKET", "TOKEN_FILE", "CLIENT", "SPACE", "PROJECT"))
     client = commands.add_parser("client")
     client.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.mode == "host":
-        _serve_host(args.path, args.port, args.model)
+        _serve_host(args.path, args.port, args.model, hermes_resume=args.hermes_resume, binding=args.binding)
         return 0
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     return _run_client(command)

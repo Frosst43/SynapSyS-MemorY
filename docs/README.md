@@ -2,6 +2,8 @@
 
 Para instalar la aplicación o abrir el panel de administración, empieza por la [guía de instalación del repositorio](../README.md).
 
+[Novedades, prueba aislada y límites de la RC9](NOTAS_RC9.md) · [Seguridad](../SECURITY.md)
+
 ## Uso y administración
 
 - [Memoria de proyecto en DeepSeek Harness](HARNESS.md) explica la instalación en Linux, la vinculación de chats desde el panel y la reconexión con `/memory`.

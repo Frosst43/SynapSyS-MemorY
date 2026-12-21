@@ -5,15 +5,13 @@
 # reales declarados en pyproject.toml: `mcp` (>=1.30,<2) y `panel`
 # (PySide6-Essentials >=6.8,<7), más el piso de build setuptools>=84.1.
 #
-# Procedencia: venv del laboratorio (Python 3.14.4,
-# /home/frosst/Desarrollo/SynapSyS-Memory-Lab/venv), candidato develop@83cca3b4de0a1c673193c54548ddde88914f064e,
+# Procedencia: entorno de laboratorio (Python 3.14.4), candidato develop@83cca3b4de0a1c673193c54548ddde88914f064e,
 # generado el 2026-12-17 con `python -m pip freeze`, excluyendo el propio proyecto
 # (synapsys-memory) y el instalador pip. Extras fijados: mcp==1.30.0,
 # PySide6_Essentials==6.12.1 (con shiboken6).
 #
 # Regenerar:  <venv>/bin/python -m pip freeze | grep -v '^synapsys-memory'
 # Escaneo OSV: osv-scanner scan source --lockfile requirements.txt
-#   (evidencia en /home/frosst/Desarrollo/SynapSyS-Memory-Lab/evidencia/)
 # Nombre: requirements.txt (no .lock) porque el extractor PyPI de osv-scanner
 #   solo reconoce nombres de lockfile conocidos; requirements.txt es uno de ellos.
 #

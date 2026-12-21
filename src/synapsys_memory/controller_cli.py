@@ -34,6 +34,13 @@ from .store import _scope
 CLIENT = "owner-controller"
 
 
+def project_bridge(spec, port, model):
+    memory = spec.memory
+    return RuntimeBridge(memory.token_file.with_suffix(".sock"), port, model,
+                         binding=(memory.data_socket, memory.token_file, CLIENT,
+                                  memory.space, spec.project_id))
+
+
 def _issue(
     spec: ProjectSandbox,
     token_dir: Path,
@@ -155,7 +162,7 @@ def run_terminal(
                 split = argv.index("--")
                 argv[split:split] = ["--setenv", "OPENCODE_DISABLE_MODELS_FETCH", "1"]
             if runtime_model is not None:
-                bridge = RuntimeBridge(spec.memory.token_file.with_suffix(".sock"), runtime_port, runtime_model)
+                bridge = project_bridge(spec, runtime_port, runtime_model)
                 revoke_memory = grant.revoke
 
                 def revoke():

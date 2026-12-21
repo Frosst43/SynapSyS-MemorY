@@ -19,6 +19,7 @@ import time
 
 from .admin_panel_client import owner_rpc, _connect
 from .hermes_protocol import require_broker
+from .hermes_resume import resume_config, resume_requested
 from .hermes_guest import NATIVE_SESSION
 from .hermes_data import ChatDataSocket, peer_identity
 from .managed_session import ManagedSandbox
@@ -339,6 +340,8 @@ class HermesChat:
         self._turn_lock = threading.Lock()
         self._process = None
         self._native_session = None
+        self._has_history = bool(history)
+        self._resume_bridge = None
         self._closed = False
         self._grant = None
         self._stack = ExitStack()
@@ -429,16 +432,29 @@ class HermesChat:
                 '--in', '/workspace', '--max-turns', '16']
         if self._native_session is not None:
             args += ['--resume', self._native_session]
-        cmd = build_command(self._spec, args, bwrap=self._bwrap)
+        guest_spec = self._spec
+        bridge = self._resume_bridge or self._bridge
+        config = self._config
+        artifacts = self._artifacts
+        if self._resume_bridge:
+            # One fresh turn only. No project files, artifacts, session token or MCP socket.
+            args[args.index('--toolsets') + 1] = 'skills'
+            artifacts = self._private / 'empty'
+            artifacts.mkdir(mode=0o700, exist_ok=True)
+            guest_spec = replace(guest_spec, memory=None, read_only=True, workspace=artifacts, excluded_dirs=())
+            config = self._private / 'resume.json'
+            private_write(config, json.dumps(resume_config(_guest_config(cfg, self._module_args))))
+        cmd = build_command(guest_spec, args, bwrap=self._bwrap)
         pos = cmd.index('--')
         history = ['--ro-bind', str(self._history), '/run/owner-history.json'] if self._history else []
         canonical_path(self._artifacts)
         _reject_nested_mounts(self._artifacts)
         _audit_workspace(self._artifacts, ())
-        cmd[pos:pos] = ['--bind', str(self._artifacts), _ARTIFACTS, *history, *self._mounts,
+        cmd[pos:pos] = ['--ro-bind' if self._resume_bridge else '--bind', str(artifacts), _ARTIFACTS,
+                        *history, *self._mounts,
                         '--ro-bind', str(self._private / 'code'), '/opt/hermes-source',
-                        '--bind', str(self._home), _GUEST_HOME, '--ro-bind', str(self._config), _GUEST_HOME + '/config.yaml',
-                        '--ro-bind', str(prompt_file), '/run/prompt', '--ro-bind', str(self._bridge.path), SANDBOX_SOCKET,
+                        '--bind', str(self._home), _GUEST_HOME, '--ro-bind', str(config), _GUEST_HOME + '/config.yaml',
+                        '--ro-bind', str(prompt_file), '/run/prompt', '--ro-bind', str(bridge.path), SANDBOX_SOCKET,
                         '--setenv', 'HERMES_HOME', _GUEST_HOME, '--setenv', 'XDG_DATA_HOME', '/tmp/data',
                         '--setenv', 'XDG_STATE_HOME', '/tmp/state', '--setenv', 'HF_HUB_OFFLINE', '1',
                         '--setenv', 'NO_COLOR', '1', '--setenv', 'GIT_CONFIG_NOSYSTEM', '1',
@@ -469,6 +485,12 @@ class HermesChat:
                         self._config.unlink()
                         private_write(self._config, json.dumps(config))
                         self._native_session = None
+                    fresh = not history if history is not None else not self._has_history
+                    if fresh and self._native_session is None and resume_requested(prompt):
+                        self._resume_bridge = RuntimeBridge(self._private / 'resume.sock',
+                                                            self._cfg.model_port, self._cfg.model,
+                                                            hermes_resume=True)
+                        self._resume_bridge.start()
                     prompt_file = self._private / 'prompt'
                     private_write(prompt_file, prompt)
                     reader, writer = os.pipe()
@@ -484,7 +506,7 @@ class HermesChat:
                     with self._lock:
                         if self._closed:
                             raise RuntimeError('El chat se ha cerrado')
-                        activity = self._bridge.activity_reader()
+                        activity = (self._resume_bridge or self._bridge).activity_reader()
                     with activity:
                         result = self._read_result(stream, process, activity)
                 with self._lock:
@@ -493,6 +515,15 @@ class HermesChat:
                     process.stop()
                     self._process = None
                     prompt_file.unlink()
+                    if self._resume_bridge:
+                        self._before_turn()
+                        if result['events'] or any(m.get('tool_calls') or m['role'] == 'tool'
+                                                   for m in result['messages']):
+                            raise RuntimeError('Acción inesperada durante la reanudación')
+                        self._resume_bridge.close()
+                        self._resume_bridge = None
+                        (self._private / 'resume.json').unlink()
+                    self._has_history = True
                     self._native_session = result['session_id']
                     return result
             except BaseException:
@@ -578,7 +609,11 @@ class HermesChat:
                         self._process.stop()
                         self._process = None
                 finally:
-                    self._stack.close()
+                    try:
+                        if self._resume_bridge is not None:
+                            self._resume_bridge.close()
+                    finally:
+                        self._stack.close()
 
     def __enter__(self):
         return self

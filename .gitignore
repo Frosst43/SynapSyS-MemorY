@@ -27,3 +27,15 @@ backups/
 
 # Local dependencies of the Harness CI fixture.
 tests/harness-ci/node_modules/
+
+# Local secrets and disposable test output
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.log
+*.bundle
+*.sqlite3-journal
+*.db-journal

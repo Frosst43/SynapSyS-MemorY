@@ -272,6 +272,117 @@ def configure(args):
         raise ValueError("Operación de registro desconocida")
 
 
+def local_overlay(model):
+    """Use one chat-local provider inside the runtime_bridge network namespace."""
+    from .runtime_bridge import LOOPBACK, RUNTIME_PORT, validate_model
+    validate_model(model)
+    provider = {
+        "apiKeyEnv": "SM_LOCAL_PLACEHOLDER", "api": "openai-completions",
+        "baseURL": f"http://{LOOPBACK}:{RUNTIME_PORT}/v1",
+        "retryPolicy": {"mode": "normal", "maxRetries": 0},
+        "models": [{"id": model, "name": model}],
+    }
+    return [
+        {"id": "session-title-llm", "disabled": True},
+        {"id": "agent-default-model", "config": {"provider": "memory-local", "model": model}},
+        {"id": "llm-pi-ai", "config": {"providers": {"memory-local": provider}}},
+    ]
+
+
+@contextmanager
+def chat_runtime(registry, workspace, session, port, model):
+    """Lease a bridge for one new Harness chat. Never share it between chat IDs."""
+    from .opencode_runtime import private_write
+    from .runtime_bridge import RuntimeBridge
+    if not isinstance(session, str) or not session.strip():
+        raise ValueError("A chat identifier is required")
+    with locked_registry(registry) as (path, _):
+        data = load(path)
+        target = project_for_chat(path, data, workspace, session, pin_direct=True)
+        if target is None:
+            raise UnavailableProject("Proyecto sin inscripción")
+        entry = data["projects"][target]
+        client = client_id(path, target)
+        lease = "harness-" + chat_hint(session) + "-" + secrets.token_hex(12)
+        grant = admin(data, "grant", session=lease, client=client, space=entry["space"],
+                      project=entry["project"], rights="read", ttl_seconds=86400)
+    try:
+        with tempfile.TemporaryDirectory(prefix="sm-chat-") as tmp:
+            token = Path(tmp) / "session.token"
+            private_write(token, grant["token"])
+            bridge = RuntimeBridge(Path(tmp) / "runtime.sock", port, model,
+                                   binding=(data["socket"], token, client, entry["space"], entry["project"]))
+            try:
+                bridge.start()
+                yield bridge
+            finally:
+                bridge.close()
+    finally:
+        admin(data, "revoke", session=lease)
+
+
+def local_command(bridge, node, app, directory, prompt):
+    """Build a fresh isolated Harness request. Only the runtime socket crosses over."""
+    from .opencode_runtime import native_binary, private_write
+    from .runtime_bridge import SANDBOX_SOCKET
+    from .sandbox import ProjectSandbox, _trusted_bwrap, build_command
+    if not prompt.strip() or prompt.startswith("-") or "\x00" in prompt:
+        raise ValueError("Invalid user text")
+    node = native_binary(node)
+    app = app.resolve(strict=True)
+    package = app / "node_modules/@deepseek-ai/dsh/lib/bin.js"
+    if not package.is_file() or not package.resolve().is_relative_to(app):
+        raise ValueError("Missing Harness runtime")
+    for path in (app, package):
+        info = path.stat()
+        if info.st_uid not in (0, os.geteuid()) or info.st_mode & 0o022:
+            raise PermissionError("Untrusted Harness runtime")
+    blank = directory / "blank"
+    blank.mkdir(mode=0o700)
+    overlay = local_overlay(bridge.model)
+    overlay += [{"id": "tool-" + tool, "disabled": True} for tool in (
+        "bash", "pwsh", "jobs", "working-directory", "fs-search", "fs", "agent-team",
+        "subagent", "subagent-control", "subagent-fork", "workflow", "todo", "goal", "web")]
+    private_write(directory / "overlay", json.dumps(overlay))
+    private_write(directory / "prompt", prompt)
+    private_write(directory / "passwd",
+                  f"local:x:{os.geteuid()}:{os.getegid()}:Local:/run/home:/bin/false\n")
+    private_write(directory / "group", f"local:x:{os.getegid()}:\n")
+    private_write(directory / "hosts", "127.0.0.1 localhost\n")
+    # Keep the query out of host process arguments. Guest argv is built inside Bubblewrap.
+    argv = build_command(ProjectSandbox("blank", blank, True), [
+        "/usr/bin/python3", "-IB", "-c",
+        "import sys;sys.path.insert(0,'/opt/src');"
+        "from synapsys_memory.runtime_bridge import main;"
+        "sys.argv.append(open('/opt/prompt', encoding='utf8').read());sys.exit(main())",
+        "client", "--", "/opt/node", "/opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js",
+        "headless", "--patch", "/opt/overlay.yml", "--json", "--permission-mode",
+        "read-only", "--approval-policy", "never",
+    ], bwrap=_trusted_bwrap())
+    mounts = ["--cap-drop", "ALL"]
+    for name in ("home", "xdg", "dsh"):
+        mounts.extend(["--perms", "0700", "--dir", "/run/" + name])
+    for src, dst in (
+        (bridge.path, SANDBOX_SOCKET), (node, "/opt/node"), (app, "/opt/dsh"),
+        (Path(__file__).parent, "/opt/src/synapsys_memory"),
+        (directory / "prompt", "/opt/prompt"), (directory / "overlay", "/opt/overlay.yml"),
+        (directory / "passwd", "/etc/passwd"), (directory / "group", "/etc/group"),
+        (directory / "hosts", "/etc/hosts"),
+    ):
+        mounts.extend(["--ro-bind", str(src), dst])
+    for key, value in {
+        "HOME": "/run/home", "USER": "local", "DSH_HOME": "/run/dsh",
+        "DSH_TELEMETRY_DISABLED": "1", "SM_LOCAL_PLACEHOLDER": "local",
+        "XDG_RUNTIME_DIR": "/run/xdg", "XDG_DATA_HOME": "/tmp/data",
+        "XDG_STATE_HOME": "/tmp/state", "NO_COLOR": "1", "TERM": "dumb",
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+        "NODE_OPTIONS": "--max-old-space-size=448",
+    }.items():
+        mounts.extend(["--setenv", key, value])
+    split = argv.index("--")
+    return [*argv[:split], *mounts, "--remount-ro", "/", *argv[split:]]
+
+
 def serve(args):
     with locked_registry(args.registry) as (path, _):
         data = load(path)
@@ -319,7 +430,7 @@ def serve(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="synapsys-memory-harness")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("init", "register", "unregister", "probe", "serve", "bind-chat", "unbind-chat"):
+    for name in ("init", "register", "unregister", "probe", "serve", "local-chat", "bind-chat", "unbind-chat"):
         cmd = commands.add_parser(name)
         cmd.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
         if name == "init":
@@ -336,6 +447,12 @@ def main(argv=None):
         if name == "bind-chat":
             cmd.add_argument("--project-workspace", required=True)
             cmd.add_argument("--expected-entry", help=argparse.SUPPRESS)
+        if name == "local-chat":
+            cmd.add_argument("--session", required=True)
+            cmd.add_argument("--node", type=Path, required=True)
+            cmd.add_argument("--app", type=Path, required=True)
+            cmd.add_argument("--port", type=int, required=True)
+            cmd.add_argument("--model", required=True)
         if name == "probe":
             cmd.add_argument("--session")
         if name == "serve":
@@ -346,6 +463,14 @@ def main(argv=None):
     child.add_argument("token_fd", type=int)
     args = parser.parse_args(argv)
     try:
+        if args.command == "local-chat":
+            prompt = sys.stdin.read(65537)
+            if len(prompt) > 65536:
+                raise ValueError("Mensaje demasiado largo")
+            with chat_runtime(args.registry, args.workspace, args.session, args.port, args.model) as bridge:
+                with tempfile.TemporaryDirectory(prefix="sm-local-") as directory:
+                    command = local_command(bridge, args.node, args.app, Path(directory), prompt)
+                    return subprocess.call(command, stdin=subprocess.DEVNULL, env={"PATH": os.defpath})
         if args.command == "_stdio":
             from .mcp_server import run_broker_stdio
             with os.fdopen(args.token_fd, "rb") as channel:

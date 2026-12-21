@@ -30,6 +30,25 @@ def main():
     p = Path(os.environ['HERMES_HOME'])
     args = sys.argv[1:]
     query = Path(args[args.index('--query-file')+1]).read_text()
+    if args[args.index('--toolsets')+1] == 'skills':
+        import urllib.request
+        config = json.loads((p/'config.yaml').read_text())
+        assert not config['mcp_servers'] and not config['auxiliary']['title_generation']['enabled']
+        assert not any(name.startswith('SYMEM_') for name in os.environ)
+        assert not Path('/run/synapsys-memory/session.token').exists()
+        assert not Path('/run/synapsys-memory/data.sock').exists()
+        for folder in ('/workspace', '/artifacts'):
+            assert os.statvfs(folder).f_flag & os.ST_RDONLY and not list(Path(folder).iterdir())
+        model = config['model']
+        body = json.dumps({'model':model['default'],'messages':[{'role':'user','content':query}]}).encode()
+        with urllib.request.urlopen(urllib.request.Request(model['base_url']+'/chat/completions',
+                data=body,headers={'Content-Type':'application/json'})) as response:
+            reply = json.load(response)['choices'][0]['message']['content']
+        session = datetime.datetime.now().strftime('%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:6]
+        messages = [{'role':'user','content':query},{'role':'assistant','content':reply}]
+        (p/'history.json').write_text(json.dumps({'id':session,'messages':messages}))
+        print(json.dumps(dict(type='result',session_id=session,exit_code=0,text=reply,tokens={})),flush=True)
+        return 0
     client = BrokerClient(os.environ['SYMEM_BROKER_SOCKET'], Path(os.environ['SYMEM_SESSION_TOKEN_FILE']).read_text())
     profile = client.profile()
     config = json.loads((p/'config.yaml').read_text())
@@ -154,6 +173,23 @@ class HermesChatTests(unittest.TestCase):
 
     def sessions(self):
         return admin_request(self.cfg.admin_socket, 'x'*64, 'sessions')
+
+    def test_resume_once_then_restore_tools_and_binding(self):
+        with HermesChat.open(self.cfg, 'alpha') as chat:
+            first = chat.turn_result('continúa')
+            self.assertIn('no tiene recuerdos seleccionados', first['text'])
+            self.assertFalse((chat._private / 'resume.sock').exists())
+            self.assertFalse((chat._private / 'resume.json').exists())
+            second = chat.turn_result('continúa')
+            self.assertEqual(second['session_id'], first['session_id'])
+            self.assertEqual(json.loads(second['text']), ['alpha', ['continúa'], 'file-alpha'])
+            self.assertEqual(len(self.sessions()), 1)
+        self.assertEqual(self.sessions(), [])
+
+    def test_resume_keeps_existing_owner_history(self):
+        with HermesChat.open(self.cfg, 'alpha', history=[{'role':'user','content':'anterior'}]) as chat:
+            self.assertEqual(json.loads(chat.turn('continúa')), ['alpha', ['anterior'], 'file-alpha'])
+            self.assertEqual(json.loads(chat.turn('continúa sin memoria'))[0], 'alpha')
 
     def test_two_projects_native_resume_transcript_seed_and_cleanup(self):
         with HermesChat.open(self.cfg, 'alpha', history=[{'role':'user','content':'seeded'}]) as a, \

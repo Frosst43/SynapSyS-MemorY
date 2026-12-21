@@ -1,20 +1,22 @@
 # Memoria por proyecto en DeepSeek Harness
 
-La candidata 1.0.0rc8 incluye el conector para DeepSeek Harness 0.2.2-rc.5, probado con Qwen4 local en Strata. Al abrir una conversación, el plugin usa la carpeta **original** del chat. Si el propietario la ha inscrito, el broker emite una concesión temporal para ese proyecto. Cada conexión tiene su propia concesión. Cambiar el directorio de trabajo dentro del chat conserva la vinculación inicial.
+La [guía de RC9](NOTAS_RC9.md) distingue la recuperación automática en sesiones gestionadas de la configuración habitual del cliente.
+
+La candidata 1.0.0rc9 incluye el conector para DeepSeek Harness 0.2.2-rc.5, probado con Qwen4 local en Strata. Al abrir una conversación, el plugin usa la carpeta **original** del chat. Si el propietario la ha inscrito, el broker emite una concesión temporal para ese proyecto. Cada conexión tiene su propia concesión. Cambiar el directorio de trabajo dentro del chat conserva la vinculación inicial.
 
 ## Instalar la versión para Harness
 
-En Linux necesitas Python 3.11 o posterior con `venv` y FTS5, DeepSeek Harness y el módulo MCP de esa instalación de Harness. El instalador `.deb` prepara el panel de escritorio. Para conectar Harness, instala la rueda con el extra `mcp` en un entorno dedicado y configura el perfil. [Descargas de rc8](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc8)
+En Linux necesitas Python 3.11 o posterior con `venv` y FTS5, DeepSeek Harness y el módulo MCP de esa instalación de Harness. El instalador `.deb` prepara el panel de escritorio. Para conectar Harness, instala la rueda con el extra `mcp` en un entorno dedicado y configura el perfil. [Descargas de rc8](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc9)
 
 Si vas a abrir el panel gráfico desde esta misma instalación, elige el extra `[mcp,panel]`.
 
 ```bash
 VENV="$HOME/.venvs/synapsys-memory-harness"
 python3 -m venv "$VENV"
-"$VENV/bin/python" -m pip install 'synapsys-memory[mcp] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc8/synapsys_memory-1.0.0rc8-py3-none-any.whl'
+"$VENV/bin/python" -m pip install 'synapsys-memory[mcp] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc9/synapsys_memory-1.0.0rc9-py3-none-any.whl'
 ```
 
-Si prefieres instalar desde el código, abre una terminal en la carpeta descomprimida del ZIP y utiliza `"$VENV/bin/python" -m pip install '.[mcp]'`. Ambas vías instalan los comandos, el plugin y el configurador. A continuación conecta el perfil al broker del propietario. [Código de rc8 en ZIP](https://github.com/Frosst43/SynapSyS-MemorY/archive/refs/tags/v1.0.0rc8.zip) · [Configurar la conexión](#despliegue-en-un-perfil-de-desarrollo)
+Si prefieres instalar desde el código, abre una terminal en la carpeta descomprimida del ZIP y utiliza `"$VENV/bin/python" -m pip install '.[mcp]'`. Ambas vías instalan los comandos, el plugin y el configurador. A continuación conecta el perfil al broker del propietario. [Código de rc8 en ZIP](https://github.com/Frosst43/SynapSyS-MemorY/archive/refs/tags/v1.0.0rc9.zip) · [Configurar la conexión](#despliegue-en-un-perfil-de-desarrollo)
 
 ## Empezar sin proyecto y vincular el chat más tarde
 

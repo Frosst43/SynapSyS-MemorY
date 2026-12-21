@@ -34,6 +34,8 @@ def configuration(python: str, *, runtime_model: str | None = None) -> dict:
         }}},
     }
     if runtime_model is not None:
+        # No parallel title request may consume the first turn.
+        config["agents"] = {"title": {"disabled": True}}
         config["model"] = "local-runtime/chat"
         config["providers"] = {"local-runtime": {
             "name": "Local runtime",
