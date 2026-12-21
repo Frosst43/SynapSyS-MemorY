@@ -1,0 +1,27 @@
+diff --git a/src/synapsys_memory/hermes_chat.py b/src/synapsys_memory/hermes_chat.py
+--- a/src/synapsys_memory/hermes_chat.py
++++ b/src/synapsys_memory/hermes_chat.py
+@@ -442,7 +442,9 @@
+                         '--setenv', 'HERMES_HOME', _GUEST_HOME, '--setenv', 'XDG_DATA_HOME', '/tmp/data',
+                         '--setenv', 'XDG_STATE_HOME', '/tmp/state', '--setenv', 'HF_HUB_OFFLINE', '1',
+                         '--setenv', 'NO_COLOR', '1', '--setenv', 'GIT_CONFIG_NOSYSTEM', '1',
+-                        '--setenv', 'GIT_CONFIG_GLOBAL', '/dev/null']
++                        '--setenv', 'GIT_CONFIG_GLOBAL', '/dev/null',
++                        # Seal the temporary root after all explicit mounts are in place.
++                        '--remount-ro', '/']
+         return cmd
+ 
+     def turn(self, prompt):
+diff --git a/tests/test_hermes_chat.py b/tests/test_hermes_chat.py
+--- a/tests/test_hermes_chat.py
++++ b/tests/test_hermes_chat.py
+@@ -33,6 +33,9 @@
+     client = BrokerClient(os.environ['SYMEM_BROKER_SOCKET'], Path(os.environ['SYMEM_SESSION_TOKEN_FILE']).read_text())
+     profile = client.profile()
+     config = json.loads((p/'config.yaml').read_text())
++    assert os.statvfs('/').f_flag & os.ST_RDONLY
++    for writable in (p, '/tmp', '/artifacts'):
++        assert not os.statvfs(writable).f_flag & os.ST_RDONLY
+     state = p/'history.json'
+     data = json.loads(state.read_text()) if '--resume' in args else {'id':datetime.datetime.now().strftime('%Y%m%d_%H%M%S_')+uuid.uuid4().hex[:6], 'messages':[]}
+     if data['messages']:

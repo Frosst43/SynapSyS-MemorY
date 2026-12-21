@@ -1,0 +1,46 @@
+diff --git a/src/synapsys_memory/admin_panel.py b/src/synapsys_memory/admin_panel.py
+--- a/src/synapsys_memory/admin_panel.py
++++ b/src/synapsys_memory/admin_panel.py
+@@ -464,7 +464,14 @@
+             else:
+                 self.notice.setText({'forget': 'Recuerdo borrado.', 'approve': 'Consulta aprobada.', 'deny': 'Solicitud denegada.', 'cancel': 'Solicitud cancelada.'}[op])
+             if op == 'forget':
+-                self._load_memories()
++                # Reload once, after the project list. A second list response
++                # could otherwise discard a fresh selection after a conflict.
++                self._latest.pop('memories', None)
++                self.memory_list.clear()
++                self._reset_record()
++                self._has_next = False
++                self.page_label.clear()
++                self._controls()
+                 self._send('projects')
+             else:
+                 self._load_requests()
+diff --git a/tests/test_admin_panel_ui.py b/tests/test_admin_panel_ui.py
+--- a/tests/test_admin_panel_ui.py
++++ b/tests/test_admin_panel_ui.py
+@@ -191,6 +191,23 @@
+         self.assertFalse(self.panel.delete.isEnabled())
+         self.assertIn('cambió', self.panel.notice.text())
+ 
++    def test_conflict_reloads_once_after_project_list(self):
++        self.select_record()
++        self.client.rows[0]['revision'] = 3
++        with patch.object(self.panel, '_send', wraps=self.panel._send) as sent:
++            with patch.object(self.panel, '_confirm', return_value=True):
++                self.panel.delete.click()
++            self.wait(lambda: not self.panel._busy and not self.panel._latest
++                      and self.panel.memory_list.count() == 30)
++            calls = [call.args[0] for call in sent.call_args_list]
++            self.assertEqual(['projects', 'memories'],
++                             [op for op in calls if op in ('memories', 'projects')])
++        self.assertFalse(self.panel.delete.isEnabled())
++        self.select_record()
++        self.assertEqual(3, self.panel._record['revision'])
++        self.assertTrue(self.panel.delete.isEnabled())
++        self.assertEqual([('forget', 'prueba', 'a', 'a-0', 2)], self.client.actions)
++
+     def test_manual_refresh_discards_an_earlier_request_list_before_selection(self):
+         self.select_request()
+         self.panel._send('requests')

@@ -1,0 +1,35 @@
+--- a/scripts/verify_hermes_chats.py
++++ b/scripts/verify_hermes_chats.py
+@@ -37,6 +37,23 @@
+ def require(condition, message):
+     if not condition:
+         raise AssertionError(message)
++
++
++def _advertised(message, target):
++    """Hermes echoes the query even when the catalog has no match."""
++    try:
++        reply = json.loads(message['content'])
++    except (ValueError, TypeError):
++        raise AssertionError('Malformed tool_search response') from None
++    require(isinstance(reply, dict), 'Malformed tool_search response')
++    if reply.get('queries') != [target]:
++        return False
++    groups, tools = reply.get('results'), reply.get('tools')
++    require(isinstance(groups, list) and len(groups) == 1 and isinstance(groups[0], dict)
++            and groups[0].get('query') == target and groups[0].get('matches') == [target]
++            and isinstance(tools, dict) and isinstance(tools.get(target), dict),
++            f'Deferred tool {target} missing or ambiguous in Hermes catalog')
++    return True
+ 
+ 
+ def decide(body, cases):
+@@ -73,7 +90,7 @@
+         target = 'mcp__synapsys_memory__' + step.tool if step.tool.startswith('memory_') else step.tool
+         available = {t['function']['name'] for t in body['tools']}
+         require({'tool_search', 'tool_call'} <= available, f'{name}: missing Hermes tool discovery')
+-        if any(target in str(m['content']) for m in lookup):
++        if any(_advertised(m, target) for m in lookup):
+             matches = ['tool_call']
+             arguments = {'calls': [{'name': target, 'arguments': arguments}]}
+         else:

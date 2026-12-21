@@ -1,0 +1,64 @@
+--- a/src/synapsys_memory/store.py
++++ b/src/synapsys_memory/store.py
+@@ -41,7 +41,6 @@
+ KINDS = frozenset({"fact", "decision", "preference", "episode", "summary", "task"})
+ _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,95}$")
+ _WORD = re.compile(r"\w+", flags=re.UNICODE)
+-_DEFAULT_DB = Path.home() / ".local" / "share" / "synapsys-memory" / "memory.sqlite3"
+ # Characters of body kept before a match when a recall excerpt must be trimmed.
+ _EXCERPT_CONTEXT = 160
+ # Code points offered to FTS5's highlight() as excerpt markers. Control
+@@ -353,7 +352,11 @@
+         self.actor = _scope(actor, "actor")
+         self.space = _scope(space, "space")
+         self.project = _scope(project, "project", optional=True)
+-        self.path = Path(path or os.environ.get("SYMEM_DB", _DEFAULT_DB)).expanduser()
++        # A broker client or runtime bridge can run without HOME or a passwd entry.
++        configured = path or os.environ.get("SYMEM_DB")
++        if configured is None:
++            configured = Path.home() / ".local" / "share" / "synapsys-memory" / "memory.sqlite3"
++        self.path = Path(configured).expanduser()
+         if str(self.path) == ":memory:":
+             raise ValueError("Se requiere una base persistente; use un archivo SQLite")
+         self.path = reserve_private(self.path)
+--- a/tests/test_store_portability.py
++++ b/tests/test_store_portability.py
+@@ -18,6 +18,38 @@
+         self.addCleanup(temp.cleanup)
+         self.root = Path(temp.name)
+         self.db = self.root / "fixture.sqlite3"
++
++    def test_import_and_explicit_database_without_home(self):
++        code = '''
++import os, sys
++from unittest.mock import patch
++from pathlib import Path
++with patch.object(Path, "home", side_effect=RuntimeError("no home")):
++    from synapsys_memory import MemoryStore
++    db = Path(sys.argv[1])
++    os.environ["SYMEM_DB"] = str(db)
++    with MemoryStore() as store:
++        if store.path != db:
++            raise AssertionError("SYMEM_DB ignored")
++    del os.environ["SYMEM_DB"]
++    with MemoryStore(db) as store:
++        if store.path != db:
++            raise AssertionError("explicit path ignored")
++    try:
++        MemoryStore()
++    except RuntimeError as exc:
++        if str(exc) != "no home":
++            raise
++    else:
++        raise AssertionError("unexpected fallback database")
++'''
++        subprocess.run([sys.executable, "-B", "-c", code, str(self.db)], check=True)
++
++    def test_default_database_still_uses_home(self):
++        with patch.dict(os.environ), patch.object(Path, "home", return_value=self.root):
++            os.environ.pop("SYMEM_DB", None)
++            with MemoryStore() as store:
++                self.assertEqual(store.path, self.root / ".local/share/synapsys-memory/memory.sqlite3")
+ 
+     def test_cli_reopen_check_and_non_overwriting_backup(self):
+         def cli(db, *args, ok=True):

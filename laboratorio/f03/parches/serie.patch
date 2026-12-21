@@ -1,0 +1,45 @@
+--- a/src/synapsys_memory/runtime_bridge.py
++++ b/src/synapsys_memory/runtime_bridge.py
+@@ -15,7 +15,7 @@
+ import subprocess
+ import sys
+ import time
+-from threading import BoundedSemaphore, Thread
++from threading import BoundedSemaphore, Lock, Thread
+ 
+ from .secureio import strict_json_loads
+ 
+@@ -121,6 +121,7 @@
+     def __init__(self, path: Path, port: int, model: str) -> None:
+         self.port = validate_port(port)
+         self.model = validate_model(model)
++        self.runtime_slot = Lock()
+         self.last_progress = float("-inf")
+         super().__init__(str(path), _ChatHandler)
+ 
+@@ -173,6 +174,25 @@
+             self.send_error(403, "Request outside runtime policy")
+             return
+ 
++        # One upstream exchange per bridge, including the complete response stream.
++        # The controller pipe is the lease. Once the fixed body is read, EOF or
++        # more client data cancels this one-request connection while it waits.
++        cancel = [sys.stdin, self.connection]
++        deadline = time.monotonic() + IO_TIMEOUT
++        slot = self.server.runtime_slot
++        while not slot.acquire(timeout=0.1):
++            if select.select(cancel, [], [], 0)[0]:
++                return
++            if time.monotonic() >= deadline:
++                self.send_error(503, "Local runtime busy")
++                return
++        try:
++            if not select.select(cancel, [], [], 0)[0]:
++                self._forward(body)
++        finally:
++            slot.release()
++
++    def _forward(self, body: bytes):
+         upstream = HTTPConnection(LOOPBACK, self.server.port, timeout=IO_TIMEOUT)
+         started = False
+         try:

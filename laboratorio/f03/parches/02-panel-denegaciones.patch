@@ -1,0 +1,263 @@
+diff --git a/src/synapsys_memory/admin_panel.py b/src/synapsys_memory/admin_panel.py
+--- a/src/synapsys_memory/admin_panel.py
++++ b/src/synapsys_memory/admin_panel.py
+@@ -66,6 +66,61 @@
+         f"Actualizado · {_date(row.get('updated_ms'), milliseconds=True)}",
+         f"Caduca · {_date(row.get('expires_ms'), milliseconds=True)}",
+     ])
++
++
++_REASONS = {
++    'admin_unauthorized': 'Acceso de administración rechazado',
++    'admin_uid_mismatch': 'Usuario de administración incorrecto',
++    'credential_invalid': 'Credencial no válida',
++    'session_invalid': 'Sesión caducada o revocada',
++    'peer_uid_mismatch': 'Usuario del sistema incorrecto',
++    'right_not_granted': 'Permiso no concedido',
++    'action_not_allowed': 'Acción no permitida',
++    'context_selection_forbidden': 'Cambio de ámbito no autorizado',
++    'cross_query_invalid': 'Consulta entre proyectos no válida',
++    'cross_query_denied': 'Consulta entre proyectos denegada',
++    'broker_stopping': 'Servicio en proceso de cierre',
++}
++
++
++def _denial_view(row):
++    # Only owner-approved identifiers and broker labels, never arbitrary payloads.
++    from .broker import ADMIN_ACTIONS, ALLOWED_ARGS
++    from .store import _scope
++
++    def label(field):
++        try:
++            return _text(_scope(row.get(field), field))
++        except ValueError:
++            return '—'
++
++    def moment(field):
++        raw = row.get(field)
++        if isinstance(raw, str) and len(raw) <= 40:
++            try:
++                dt = datetime.fromisoformat(raw)
++                if dt.tzinfo is not None:
++                    return _date(dt.timestamp())
++            except (ValueError, OverflowError, OSError):
++                pass
++        return '—'
++
++    reason = row.get('reason')
++    title = _REASONS.get(reason, 'Acceso denegado') if isinstance(reason, str) else 'Acceso denegado'
++    act = row.get('action')
++    if not isinstance(act, str) or (act not in ALLOWED_ARGS and act not in ADMIN_ACTIONS):
++        act = '—'
++    count, uid = row.get('count'), row.get('peer_uid')
++    count = count if type(count) is int and 0 < count < 10**18 else '—'
++    uid = uid if type(uid) is int and 0 <= uid <= 2**32 - 1 else '—'
++    latest = moment('last_seen_utc')
++    detail = '\n'.join([
++        title, '', f'Acción · {act}', f'Intentos agrupados · {count}',
++        f'Primer intento · {moment("first_seen_utc")}', f'Último intento · {latest}', '',
++        f'Espacio · {label("space")}', f'Proyecto · {label("project")}',
++        f'Cliente · {label("client")}', f'Sesión · {label("session")}', f'UID · {uid}',
++    ])
++    return f'{title}\n{latest}', detail
+ 
+ 
+ def _review_view(row):
+@@ -349,6 +404,16 @@
+             actions.addWidget(widget)
+         request_layout.addLayout(actions)
+         self.tabs.addTab(requests, 'Solicitudes')
++        denials = QWidget()
++        denial_layout = QVBoxLayout(denials)
++        denial_layout.setContentsMargins(14, 14, 14, 12)
++        denial_layout.addWidget(_label(
++            'Últimos 50 grupos de intentos denegados desde el inicio del servicio. Pulsa Actualizar para recargar.'))
++        self.denial_list, self.denial_detail = self._split(
++            denial_layout, 'denialList', 'denialDetail', 'Selecciona un grupo para ver los intentos.')
++        self.denial_list.currentItemChanged.connect(self._denial_selected)
++        self.denial_tab = self.tabs.addTab(denials, 'Denegaciones')
++        self.tabs.setTabEnabled(self.denial_tab, False)
+         self.notice = _label('', 'notice')
+         self.notice.setWordWrap(True)
+         outer.addWidget(self.notice)
+@@ -387,6 +452,7 @@
+     def _invalidate_lists(self):
+         for key in ('projects', 'memories', 'get', 'requests', 'review'):
+             self._latest.pop(key, None)
++        self._clear_denials()
+         self.memory_list.clear()
+         self.request_list.clear()
+         self._reset_record()
+@@ -430,6 +496,7 @@
+         self.mode_label.style().unpolish(self.mode_label)
+         self.mode_label.style().polish(self.mode_label)
+         self.tabs.setTabEnabled(1, mode == 'online')
++        self.tabs.setTabEnabled(self.denial_tab, mode == 'online')
+         if mode == 'error':
+             self.notice.setText(_text(reason) or 'No se pudo acceder a Memory.')
+         self._controls()
+@@ -451,6 +518,8 @@
+                     self._send('projects')
+                     if mode == 'online' and self.tabs.currentIndex() == 1:
+                         self._send('requests')
++                    elif mode == 'online' and self.tabs.currentIndex() == self.denial_tab:
++                        self._send('denials', limit=50)
+                 else:
+                     self._set_projects([])
+             return
+@@ -479,6 +548,20 @@
+             return
+         if self._manual:
+             # A fresh status result will request the matching lists.
++            return
++        if op == 'denials':
++            self._clear_denials()
++            if self.mode != 'online' or self.tabs.currentIndex() != self.denial_tab:
++                return
++            rows = value.get('entries') if isinstance(value, dict) else None
++            if error or not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows[:50]):
++                self.denial_detail.setPlaceholderText('Registro no disponible. Comprueba el servicio y pulsa Actualizar.')
++            elif not rows:
++                self.denial_detail.setPlaceholderText('Sin denegaciones desde el inicio del servicio.')
++            else:
++                for row in rows[:50]:
++                    self._item(self.denial_list, *_denial_view(row))
++                self.denial_list.setCurrentRow(0)
+             return
+         if error:
+             self.notice.setText('No se pudo completar la lectura. Actualiza el panel para reintentarlo.')
+@@ -583,9 +666,21 @@
+         if item is not None and self.mode == 'online':
+             self._send('review', request_id=item.data(ROLE))
+ 
++    def _clear_denials(self):
++        self._latest.pop('denials', None)
++        self.denial_list.clear()
++        self.denial_detail.clear()
++        self.denial_detail.setPlaceholderText('Selecciona un grupo para ver los intentos.')
++
++    def _denial_selected(self, item, _old):
++        self.denial_detail.setPlainText(item.data(ROLE) if item else '')
++
+     def _tab_changed(self, idx):
++        self._clear_denials()
+         if idx == 1:
+             self._load_requests()
++        elif idx == self.denial_tab and self.mode == 'online' and not self._manual:
++            self._send('denials', limit=50)
+ 
+     def _load_requests(self):
+         self.request_list.clear()
+diff --git a/tests/test_admin_panel_ui.py b/tests/test_admin_panel_ui.py
+--- a/tests/test_admin_panel_ui.py
++++ b/tests/test_admin_panel_ui.py
+@@ -312,6 +312,71 @@
+         self.assertTrue(self.panel.tabs.isTabEnabled(1))
+         self.assertEqual([], self.client.actions)
+ 
++    def test_denials_read_only_explicit_fields_bounded_and_lazy(self):
++        calls = []
++        sample = dict(reason='right_not_granted', action='remember', project='alfa',
++                      session='prueba', space='lab', client='demo', peer_uid=1000, count=3,
++                      first_seen_utc='2026-12-20T18:11:10+00:00', last_seen_utc='2026-12-20T18:12:10+00:00',
++                      token='OCULTO', body='OCULTO', query='OCULTO', digest='OCULTO')
++        def read(limit):
++            calls.append(limit)
++            return {'entries': [sample, dict(sample, project='beta', count=1)] + [sample] * 60}
++        self.client.denials = read
++        self.assertEqual(calls, [])
++        self.panel.tabs.setCurrentIndex(self.panel.denial_tab)
++        self.wait(lambda: self.panel.denial_list.count() == 50)
++        self.assertEqual(calls, [50])
++        self.assertTrue(self.panel.denial_detail.isReadOnly())
++        view = self.panel.denial_detail.toPlainText()
++        for expected in ('Permiso no concedido', 'remember', '3', 'alfa', 'demo', '1000', '2026'):
++            self.assertIn(expected, view)
++        self.assertNotIn('OCULTO', view)
++        self.panel.denial_list.setCurrentRow(1)
++        self.assertIn('beta', self.panel.denial_detail.toPlainText())
++        self.panel.tabs.setCurrentIndex(0)
++        self.assertEqual(self.panel.denial_list.count(), 0)
++        self.assertEqual(self.panel.denial_detail.toPlainText(), '')
++        self.assertEqual(self.client.actions, [])
++
++    def test_denials_hidden_when_offline_and_late_reply_discarded(self):
++        self.client.denials = lambda limit: {'entries': [dict(project='alpha', count=1)]}
++        self.panel.tabs.setCurrentIndex(self.panel.denial_tab)
++        self.wait(lambda: self.panel.denial_list.count() == 1)
++        self.client.mode = 'offline'
++        self.panel._poll_status()
++        self.wait(lambda: self.panel.mode == 'offline')
++        self.assertFalse(self.panel.tabs.isTabEnabled(self.panel.denial_tab))
++        self.panel._done(-1, 'denials', {'entries': [dict(project='stale')]}, '')
++        self.assertEqual(self.panel.denial_list.count(), 0)
++        self.assertEqual(self.panel.denial_detail.toPlainText(), '')
++
++    def test_denials_unknown_fields_and_control_characters(self):
++        sample = dict(reason='OCULTO', action='OCULTO', session='<img src=OCULTO>',
++                      project='demo\u202eOCULTO', space='\nOCULTO', peer_uid=True,
++                      count='OCULTO', client=['OCULTO'], first_seen_utc='OCULTO')
++        self.client.denials = lambda limit: {'entries': [sample]}
++        self.panel.tabs.setCurrentIndex(self.panel.denial_tab)
++        self.wait(lambda: self.panel.denial_list.count() == 1)
++        self.assertIn('Acceso denegado', self.panel.denial_detail.toPlainText())
++        self.assertNotIn('OCULTO', self.panel.denial_detail.toPlainText())
++        self.assertNotIn('OCULTO', self.panel.denial_list.item(0).text())
++
++    def test_denials_empty_error_and_recovery(self):
++        self.client.denials = lambda limit: {'entries': []}
++        self.panel.tabs.setCurrentIndex(self.panel.denial_tab)
++        self.wait(lambda: 'Sin denegaciones' in self.panel.denial_detail.placeholderText())
++        del self.client.denials
++        self.panel._refresh()
++        self.wait(lambda: 'no disponible' in self.panel.denial_detail.placeholderText())
++        self.assertEqual(self.panel.mode, 'online')
++        self.client.denials = lambda limit: {'entries': [None]}
++        self.panel._refresh()
++        self.wait(lambda: 'no disponible' in self.panel.denial_detail.placeholderText())
++        self.assertEqual(self.panel.denial_list.count(), 0)
++        self.client.denials = lambda limit: {'entries': [dict(reason='session_invalid', count=2)]}
++        self.panel._refresh()
++        self.wait(lambda: 'revocada' in self.panel.denial_detail.toPlainText())
++
+     def test_service_start_only_after_explicit_confirmation(self):
+         self.panel.allow_start = True
+         self.client.mode = 'offline'
+diff --git a/tests/test_admin_panel_roundtrip.py b/tests/test_admin_panel_roundtrip.py
+--- a/tests/test_admin_panel_roundtrip.py
++++ b/tests/test_admin_panel_roundtrip.py
+@@ -79,6 +79,34 @@
+         button.click()
+         self.assertTrue(seen.get("safe_default"), "El diálogo real debe abrir con la opción segura")
+         return seen["text"]
++
++    def test_denied_write_reaches_owner_tab_without_body_or_token(self):
++        from synapsys_memory.admin_panel import AdminPanel
++        from synapsys_memory.admin_panel_client import PanelClient
++        with MemoryStore(self.db, space="lab", project="alfa"):
++            pass
++        self.start_fixture()
++        grant = admin_request(self.admin, self.key, "grant", session="panel-check",
++                              client="test-client", space="lab", project="alfa", rights="read")
++        with BrokerClient(self.data, grant["token"]) as reader:
++            for _ in range(2):
++                with self.assertRaises(PermissionError):
++                    reader.remember("CUERPO-PRIVADO")
++        panel = AdminPanel(lambda: PanelClient(self.db, self.admin, self.keyfile, data_socket=self.data),
++                           poll_ms=0)
++        def stop():
++            panel.close()
++            self.wait_for(lambda: not panel._thread.isRunning(), "Panel no cerrado")
++        self.addCleanup(stop)
++        panel.show()
++        self.wait_for(lambda: panel.mode == "online", "Panel sin servicio")
++        panel.tabs.setCurrentIndex(panel.denial_tab)
++        self.wait_for(lambda: panel.denial_list.count() == 1, "Registro no visible")
++        detail = panel.denial_detail.toPlainText()
++        for expected in ("remember", "alfa", "Permiso no concedido", "Intentos agrupados · 2"):
++            self.assertIn(expected, detail)
++        for hidden in ("CUERPO-PRIVADO", grant["token"], self.key):
++            self.assertNotIn(hidden, detail)
+ 
+     def test_owner_panel_offline_online_and_broker_lifetime(self):
+         from PySide6.QtWidgets import QPushButton
