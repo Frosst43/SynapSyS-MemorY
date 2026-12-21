@@ -1,6 +1,6 @@
 name: "Share a test result · English"
-description: "Tell us how the RC9 trial went, including successful runs."
-title: "[RC9 test] "
+description: "Tell us how the RC10 trial went, including successful runs."
+title: "[RC10 test] "
 body:
   - type: markdown
     attributes:
