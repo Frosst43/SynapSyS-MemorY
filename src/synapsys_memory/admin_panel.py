@@ -200,28 +200,58 @@ class _Worker(QObject):
 
 
 _STYLE = '''
-QMainWindow, QWidget#page {background:#f4f6f7; color:#152c32;}
-QWidget {font-family:"Inter","Noto Sans",sans-serif; font-size:14px; color:#1e3339;}
-QLabel#heading {font-size:26px; font-weight:700; color:#17373a;}
-QLabel#section {font-weight:600; color:#28454a;}
-QLabel#modeLabel {font-size:13px;font-weight:600;padding:5px 12px;border-radius:12px;background:#dfe6e9;}
-QLabel#modeLabel[mode="online"] {color:#13523b;background:#d9ede3;}
-QLabel#modeLabel[mode="offline"] {color:#684209;background:#f8eaca;}
-QLabel#modeLabel[mode="error"] {color:#902a2d;background:#fae3e3;}
-QTabWidget::pane {border:1px solid #c6d1d4;border-radius:5px;background:white;}
-QTabBar::tab {padding:8px 17px;border-bottom:3px solid transparent;color:#4a6268;}
-QTabBar::tab:selected {font-weight:600;color:#09564f;border-bottom:3px solid #20746a;}
-QLineEdit,QComboBox,QListWidget,QPlainTextEdit {background:white;color:#192f34;border:1px solid #b8c6ca;border-radius:5px;selection-background-color:#175c55;selection-color:white;}
+QMainWindow, QDialog, QWidget#page {background:#151619;color:#dedddd;}
+QWidget {font-family:"Inter","Noto Sans",sans-serif;font-size:14px;color:#d4d4d9;}
+QLabel#heading {font-size:26px;font-weight:700;color:#e5e3e1;}
+QLabel#section {font-weight:600;color:#c7c7cf;}
+QLabel#modeLabel {font-size:13px;font-weight:600;padding:5px 12px;border-radius:12px;background:#282a31;}
+QLabel#modeLabel[mode="online"] {color:#81dcb8;background:#153b32;}
+QLabel#modeLabel[mode="offline"] {color:#efc480;background:#493513;}
+QLabel#modeLabel[mode="error"] {color:#ff9790;background:#451d24;}
+QTabWidget::pane {border:1px solid #3b3c44;border-radius:6px;background:#1b1c21;}
+QTabBar::tab {padding:8px 17px;border-bottom:3px solid transparent;color:#b5b6be;}
+QTabBar::tab:selected {font-weight:600;color:#ff897f;border-bottom:3px solid #ed5a50;}
+QLineEdit,QComboBox,QListWidget,QPlainTextEdit,QComboBox QAbstractItemView {background:#101115;color:#dedde0;border:1px solid #42434b;border-radius:5px;selection-background-color:#632e2a;selection-color:#f6ddd5;}
 QLineEdit,QComboBox {padding:6px;min-height:20px;}
-QListWidget::item {border-bottom:1px solid #e0e7e8;padding:6px;}
-QListWidget::item:selected {background:#d9eee9;color:#113e38;}
-QPushButton {background:white;color:#203e44;border:1px solid #aebfc2;padding:6px 12px;border-radius:5px;}
-QPushButton:hover {background:#edf4f3;}
-QPushButton:focus,QLineEdit:focus,QComboBox:focus,QListWidget:focus,QPlainTextEdit:focus {border:2px solid #287b70;}
-QPushButton#approveRequest:enabled {background:#155c52;color:white;border-color:#155c52;}
-QPushButton#deleteMemory:enabled {color:#982e35;border-color:#bf9698;}
-QPushButton:disabled {background:#eef1f2;color:#697a7e;border-color:#d5dcde;}
+QListWidget::item {border-bottom:1px solid #30313a;padding:6px;}
+QListWidget::item:selected {background:#422326;color:#f8ccbf;}
+QPushButton {background:#23242b;color:#dedde0;border:1px solid #474954;padding:6px 12px;border-radius:5px;}
+QPushButton:enabled:hover {background:#313139;}
+QPushButton:focus,QLineEdit:focus,QComboBox:focus,QListWidget:focus,QPlainTextEdit:focus {border:2px solid #eb7266;}
+QPushButton#approveRequest:enabled {background:#145443;color:#d2eddf;border-color:#206857;}
+QPushButton#deleteMemory:enabled {color:#ff9188;border-color:#904743;}
+QPushButton:disabled {background:#1b1b20;color:#a1a1aa;border-color:#30313a;}
+QLabel:disabled,QCheckBox:disabled,QComboBox:disabled {color:#a1a1aa;}
+QToolTip,QMenu {background:#23242b;color:#dedde0;border:1px solid #474954;}
+QMenu::item:selected {background:#632e2a;color:#f6ddd5;}
+QCheckBox:focus {outline:1px solid #eb7266;}
+QTabBar::tab:focus {border-bottom:3px solid #ff897f;}
 '''
+
+
+def _apply_dark_theme(application):
+    """Set all Qt surfaces before showing the setup wizard or the main window."""
+    from PySide6.QtGui import QColor, QPalette
+
+    application.setStyle('Fusion')
+    palette = application.palette()
+    role = QPalette.ColorRole
+    for key, value in {
+        role.Window: '#151619', role.WindowText: '#dedde0',
+        role.Base: '#101115', role.AlternateBase: '#1b1c21',
+        role.Text: '#dedde0', role.PlaceholderText: '#a1a1aa',
+        role.Button: '#26262c', role.ButtonText: '#dedde0',
+        role.ToolTipBase: '#23242b', role.ToolTipText: '#dedde0',
+        role.Highlight: '#703531', role.HighlightedText: '#f6ddd5',
+        role.Link: '#ff978b', role.LinkVisited: '#e5aecb',
+        role.Light: '#44454e', role.Midlight: '#393a43', role.Mid: '#30313a',
+        role.Dark: '#101115', role.Shadow: '#09090b', role.BrightText: '#ff978b',
+    }.items():
+        palette.setColor(key, QColor(value))
+    for key in (role.WindowText, role.Text, role.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, key, QColor('#a1a1aa'))
+    application.setPalette(palette)
+    application.setStyleSheet(_STYLE)
 
 
 def _label(text, name='section'):
@@ -358,7 +388,6 @@ class AdminPanel(QMainWindow):
         self.memory_list.currentItemChanged.connect(self._record_selected)
         self.request_list.currentItemChanged.connect(self._request_selected)
         self.tabs.currentChanged.connect(self._tab_changed)
-        self.setStyleSheet(_STYLE)
 
     def _split(self, layout, list_name, detail_name, placeholder):
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -700,6 +729,7 @@ def main(argv=None):
     if any(paths) and not all(paths):
         parser.error('Para un entorno personalizado, indica --db, --admin-socket y --admin-key-file')
     application = QApplication.instance() or QApplication([sys.argv[0]])
+    _apply_dark_theme(application)
     application.setDesktopFileName('org.synapsys.MemoryPanel')
     application.setWindowIcon(QIcon(str(Path(__file__).with_name('assets') / 'org.synapsys.MemoryPanel.png')))
     if not any(paths):
