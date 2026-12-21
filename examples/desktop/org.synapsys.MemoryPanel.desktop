@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=SynapSyS-MemorY — Administración
-Comment=Ver recuerdos por proyecto y gestionar consultas autorizadas
+Name=SynapSyS-MemorY — Administration
+Name[es]=SynapSyS-MemorY — Administración
+Comment=View project memories and review access requests
+Comment[es]=Ver recuerdos por proyecto y gestionar consultas autorizadas
 Exec=synapsys-memory-panel
 Icon=org.synapsys.MemoryPanel
 Terminal=false
 Categories=Utility;
-Keywords=memoria;recuerdos;proyectos;
+Keywords=memory;projects;permissions;
+Keywords[es]=memoria;recuerdos;proyectos;

@@ -1,6 +1,7 @@
 """Local owner interface for viewing memories and reviewing one-shot queries."""
 from __future__ import annotations
 
+from .ui_language import tr
 import argparse
 from datetime import datetime
 import json
@@ -13,7 +14,8 @@ import time
 import unicodedata
 
 from PySide6.QtCore import QObject, QProcess, QThread, QTimer, Qt, Signal, Slot
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QShortcut, QKeySequence
+from . import ui_language
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
@@ -49,70 +51,70 @@ def _date(value, *, milliseconds=False):
         return '—'
     try:
         dt = datetime.fromtimestamp(value / 1000 if milliseconds else value).astimezone()
-        return dt.strftime('%d/%m/%Y · %H:%M:%S %Z')
+        return dt.strftime(ui_language.date_pattern() + ' · %H:%M:%S %Z')
     except (ValueError, TypeError, OSError, OverflowError):
         return '—'
 
 
 def _scope_name(project):
-    return _text(project) or '(sin proyecto)'
+    return _text(project) or tr('(sin proyecto)')
 
 
 def _memory_view(row):
     tags = ', '.join(_text(tag) for tag in row.get('tags', [])) or '—'
     return '\n'.join([
-        _text(row.get('title')) or '(sin título)', '', _text(row.get('body'), multiline=True), '',
-        f"Espacio · {_text(row.get('space'))}", f"Proyecto · {_scope_name(row.get('project'))}",
-        f"ID · {_text(row.get('id'))}", f"Revisión · {_text(row.get('revision'))}",
-        f"Tipo · {_text(row.get('kind'))}", f"Etiquetas · {tags}",
-        f"Procedencia · {_text(row.get('source')) or '—'}", f"Importancia · {_text(row.get('importance'))}",
-        f"Creado · {_date(row.get('created_ms'), milliseconds=True)}",
-        f"Actualizado · {_date(row.get('updated_ms'), milliseconds=True)}",
-        f"Caduca · {_date(row.get('expires_ms'), milliseconds=True)}",
+        _text(row.get('title')) or tr('(sin título)'), '', _text(row.get('body'), multiline=True), '',
+        tr('Espacio · {}').format(_text(row.get('space'))), tr('Proyecto · {}').format(_scope_name(row.get('project'))),
+        f"ID · {_text(row.get('id'))}", tr('Revisión · {}').format(_text(row.get('revision'))),
+        tr('Tipo · {}').format(_text(row.get('kind'))), tr('Etiquetas · {}').format(tags),
+        tr('Procedencia · {}').format(_text(row.get('source')) or '—'), tr('Importancia · {}').format(_text(row.get('importance'))),
+        tr('Creado · {}').format(_date(row.get('created_ms'), milliseconds=True)),
+        tr('Actualizado · {}').format(_date(row.get('updated_ms'), milliseconds=True)),
+        tr('Caduca · {}').format(_date(row.get('expires_ms'), milliseconds=True)),
     ])
 
 
 def _review_view(row):
     if row.get('kind') == 'multi':
-        lines = ['Consulta a varios destinos · el propietario elige qué proyectos aportan',
-                 f"Receptor · {_scope_name(row['recipient_project'])}",
-                 f"Espacio · {_text(row['space'])}",
-                 f"Cliente · {_text(row.get('client'))}", f"Sesión · {_text(row.get('session'))}",
-                 f"UID · {_text(row.get('peer_uid'))}", f"Petición · {_text(row['request_id'])}",
-                 f"Estado · {_state(row['state'])}", f"Modo · {_text(row.get('policy_mode'))}"]
+        lines = [tr('Consulta a varios destinos · el propietario elige qué proyectos aportan'),
+                 tr('Receptor · {}').format(_scope_name(row['recipient_project'])),
+                 tr('Espacio · {}').format(_text(row['space'])),
+                 tr('Cliente · {}').format(_text(row.get('client'))), tr('Sesión · {}').format(_text(row.get('session'))),
+                 f"UID · {_text(row.get('peer_uid'))}", tr('Petición · {}').format(_text(row['request_id'])),
+                 tr('Estado · {}').format(_state(row['state'])), tr('Modo · {}').format(_text(row.get('policy_mode')))]
         suggestions = row.get('suggestions') or []
         if suggestions:
-            lines.append('Sugerencias del agente · '
+            lines.append(tr('Sugerencias del agente · ')
                          + ', '.join(_scope_name(name) for name in suggestions))
         destinations = row.get('destinations')
         if destinations:
-            lines.append('Destinos aprobados · '
+            lines.append(tr('Destinos aprobados · ')
                          + ', '.join(_scope_name(name) for name in destinations))
-            lines.append('Etiqueta de origen · '
-                         + ('se comparte' if row.get('show_origin_labels') else 'no se comparte'))
+            lines.append(tr('Etiqueta de origen · ')
+                         + (tr('se comparte') if row.get('show_origin_labels') else tr('no se comparte')))
         candidates = row.get('candidate_projects') or []
         if candidates:
-            lines.append('Candidatos del espacio · '
+            lines.append(tr('Candidatos del espacio · ')
                          + ', '.join(_scope_name(name) for name in candidates))
     else:
-        lines = [f"Fuente · {_scope_name(row['source_project'])}",
-                 f"Receptor · {_scope_name(row['recipient_project'])}",
-                 f"Espacio · {_text(row['space'])}",
-                 f"Cliente · {_text(row.get('client'))}", f"Sesión · {_text(row.get('session'))}",
-                 f"UID · {_text(row.get('peer_uid'))}", f"Petición · {_text(row['request_id'])}",
-                 f"Estado · {_state(row['state'])}", f"Modo · {_text(row.get('policy_mode'))}"]
+        lines = [tr('Fuente · {}').format(_scope_name(row['source_project'])),
+                 tr('Receptor · {}').format(_scope_name(row['recipient_project'])),
+                 tr('Espacio · {}').format(_text(row['space'])),
+                 tr('Cliente · {}').format(_text(row.get('client'))), tr('Sesión · {}').format(_text(row.get('session'))),
+                 f"UID · {_text(row.get('peer_uid'))}", tr('Petición · {}').format(_text(row['request_id'])),
+                 tr('Estado · {}').format(_state(row['state'])), tr('Modo · {}').format(_text(row.get('policy_mode')))]
     if row.get('root') is not None:
-        lines.append('Raíz · ' + _text(row['root']))
+        lines.append(tr('Raíz · ') + _text(row['root']))
     if row.get('policy_mode') == 'owner-approved':
-        lines.append('Esta consulta puede cruzar raíces.')
-    lines.extend(['', 'Consulta exacta (JSON)', json.dumps(row['query'], ensure_ascii=True), '',
-                  f"Hasta {_text(row.get('limit'))} extractos · {_text(row.get('max_bytes'))} bytes",
-                  f"Caduca · {_date(row.get('expires_at'))}"])
+        lines.append(tr('Esta consulta puede cruzar raíces.'))
+    lines.extend(['', tr('Consulta exacta (JSON)'), json.dumps(row['query'], ensure_ascii=True), '',
+                  tr('Hasta {} extractos · {} bytes').format(_text(row.get('limit')), _text(row.get('max_bytes'))),
+                  tr('Caduca · {}').format(_date(row.get('expires_at')))])
     return '\n'.join(lines)
 
 
 def _state(value):
-    return {'pending': 'Pendiente', 'approved': 'Aprobada'}.get(value, _text(value))
+    return {'pending': tr('Pendiente'), 'approved': tr('Aprobada')}.get(value, _text(value))
 
 
 class _MultiDestinationDialog(QDialog):
@@ -120,10 +122,10 @@ class _MultiDestinationDialog(QDialog):
 
     def __init__(self, parent, candidates, suggestions):
         super().__init__(parent)
-        self.setWindowTitle('Aprobar consulta a varios destinos')
+        self.setWindowTitle(tr('Aprobar consulta a varios destinos'))
         layout = QVBoxLayout(self)
-        intro = QLabel('Elige los proyectos que aportarán recuerdos a esta consulta. '
-                       'El presupuesto y la entrega son únicos para el conjunto.')
+        intro = QLabel(tr('Elige los proyectos que aportarán recuerdos a esta consulta. '
+                       'El presupuesto y la entrega son únicos para el conjunto.'))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.boxes = {}
@@ -135,17 +137,19 @@ class _MultiDestinationDialog(QDialog):
                 layout.addWidget(box)
                 self.boxes[name] = box
         else:
-            hint = QLabel('No hay proyectos candidatos en la base. Retira la solicitud '
-                          'o inscribe recuerdos antes de aprobar una consulta multi.')
+            hint = QLabel(tr('No hay proyectos candidatos en la base. Retira la solicitud '
+                          'o inscribe recuerdos antes de aprobar una consulta multi.'))
             hint.setWordWrap(True)
             layout.addWidget(hint)
-        self.labels = QCheckBox('Compartir la etiqueta del proyecto de origen con cada extracto')
+        self.labels = QCheckBox(tr('Compartir la etiqueta del proyecto de origen con cada extracto'))
         layout.addWidget(self.labels)
         buttons = QHBoxLayout()
-        ok = QPushButton('Continuar')
-        ok.setDefault(True)
-        back = QPushButton('Volver')
+        ok = QPushButton(tr('Continuar'))
+        ok.setAutoDefault(False)
+        back = QPushButton(tr('Volver'))
         ok.clicked.connect(self.accept)
+        back.setDefault(True)
+        back.setFocus()
         back.clicked.connect(self.reject)
         buttons.addStretch(1)
         buttons.addWidget(back)
@@ -202,7 +206,7 @@ class _Worker(QObject):
             else:
                 value = getattr(self.client, operation)(**args)
         except (ProfileError, MaintenanceError) as exc:
-            self.finished.emit(ticket, operation, None, str(exc))
+            self.finished.emit(ticket, operation, None, tr(str(exc)))
         except MemoryConflictError:
             self.finished.emit(ticket, operation, None, 'conflict')
         except Exception:
@@ -230,22 +234,23 @@ QLabel#modeLabel[mode="offline"] {color:#efc480;background:#493513;}
 QLabel#modeLabel[mode="error"] {color:#ff9790;background:#451d24;}
 QTabWidget::pane {border:1px solid #3b3c44;border-radius:6px;background:#1b1c21;}
 QTabBar::tab {padding:8px 17px;border-bottom:3px solid transparent;color:#b5b6be;}
-QTabBar::tab:selected {font-weight:600;color:#ff897f;border-bottom:3px solid #ed5a50;}
+QTabBar::tab:selected {font-weight:700;color:#ff897f;border-bottom:3px solid #ed5a50;}
 QLineEdit,QComboBox,QListWidget,QPlainTextEdit,QComboBox QAbstractItemView {background:#101115;color:#dedde0;border:1px solid #42434b;border-radius:5px;selection-background-color:#632e2a;selection-color:#f6ddd5;}
 QLineEdit,QComboBox {padding:6px;min-height:20px;}
 QListWidget::item {border-bottom:1px solid #30313a;padding:6px;}
 QListWidget::item:selected {background:#422326;color:#f8ccbf;}
 QPushButton {background:#23242b;color:#dedde0;border:1px solid #474954;padding:6px 12px;border-radius:5px;}
 QPushButton:enabled:hover {background:#313139;}
-QPushButton:focus,QLineEdit:focus,QComboBox:focus,QListWidget:focus,QPlainTextEdit:focus {border:2px solid #eb7266;}
 QPushButton#approveRequest:enabled {background:#145443;color:#d2eddf;border-color:#206857;}
 QPushButton#deleteMemory:enabled {color:#ff9188;border-color:#904743;}
 QPushButton:disabled {background:#1b1b20;color:#a1a1aa;border-color:#30313a;}
 QLabel:disabled,QCheckBox:disabled,QComboBox:disabled {color:#a1a1aa;}
 QToolTip,QMenu {background:#23242b;color:#dedde0;border:1px solid #474954;}
 QMenu::item:selected {background:#632e2a;color:#f6ddd5;}
-QCheckBox:focus {outline:1px solid #eb7266;}
 QTabBar::tab:focus {border-bottom:3px solid #ff897f;}
+QComboBox:focus,QTreeWidget:focus,QCheckBox:focus,QListWidget:focus,QPlainTextEdit:focus,
+QPushButton:focus,QLineEdit:focus {border:2px solid #ffad91;border-radius:4px;}
+QCheckBox:focus {padding:2px;}
 '''
 
 
@@ -299,7 +304,7 @@ class AdminPanel(QMainWindow):
 
     def __init__(self, client_factory=PanelClient.default, *, allow_service_start=False, poll_ms=6000, harness_registry=None, package=False):
         super().__init__()
-        self.setWindowTitle('SynapSyS-MemorY · Administración')
+        self.setWindowTitle(tr('SynapSyS-MemorY · Administración'))
         self.resize(990, 650)
         self.package = package
         self.installation = None
@@ -351,16 +356,20 @@ class AdminPanel(QMainWindow):
         top = QHBoxLayout()
         top.addWidget(_label('SynapSyS-MemorY', 'heading'))
         top.addStretch()
-        self.mode_label = _label('Conectando…', 'modeLabel')
+        self.mode_label = _label(tr('Conectando…'), 'modeLabel')
         top.addWidget(self.mode_label)
-        self.start_button = _button('Iniciar Memory', 'startMemory', self._start_service)
+        self.start_button = _button(tr('Iniciar Memory'), 'startMemory', self._start_service)
         top.addWidget(self.start_button)
         if self.harness_registry is not None:
-            top.addWidget(_button('Vincular chat de Harness…', 'bindHarnessChat', self._bind_harness_chat))
-        top.addWidget(_button('Guía de Hermes…', 'hermesGuide', self._hermes_guide))
-        top.addWidget(_button('Actualizar', 'refreshPanel', self._refresh))
+            top.addWidget(_button(tr('Vincular chat de Harness…'), 'bindHarnessChat', self._bind_harness_chat))
+        top.addWidget(_button(tr('Guía de Hermes…'), 'hermesGuide', self._hermes_guide))
+        refresh = _button(tr('Actualizar'), 'refreshPanel', self._refresh)
+        refresh.setShortcut("F5")
+        refresh.setToolTip(tr("Actualizar panel (F5)"))
+        top.addWidget(refresh)
         outer.addLayout(top)
         self.tabs = _named(QTabWidget(), 'panelTabs')
+        self.tabs.setAccessibleName(tr("Pestañas de administración"))
         outer.addWidget(self.tabs, 1)
         memory = QWidget()
         layout = QVBoxLayout(memory)
@@ -370,67 +379,76 @@ class AdminPanel(QMainWindow):
         self.spaces = _named(QComboBox(), 'spaceBox')
         self.projects = _named(QComboBox(), 'projectBox')
         self.search = _named(QLineEdit(), 'memorySearch')
-        self.search.setPlaceholderText('Título o contenido…')
+        self.search.setPlaceholderText(tr('Título o contenido…'))
         self.search.setClearButtonEnabled(True)
-        for title, control, weight in [('Espacio', self.spaces, 1), ('Proyecto', self.projects, 1), ('Buscar', self.search, 2)]:
+        for title, control, weight in [(tr('Espacio'), self.spaces, 1), (tr('Proyecto'), self.projects, 1), (tr('Buscar'), self.search, 2)]:
             group = QVBoxLayout()
             group.setSpacing(3)
             caption = _label(title)
             caption.setBuddy(control)
+            control.setAccessibleName(title)
             group.addWidget(caption)
             group.addWidget(control)
             filters.addLayout(group, weight)
+        self.search.setToolTip(tr("Buscar recuerdos (Ctrl+F)"))
+        self.search.setAccessibleDescription(tr("Buscar en los recuerdos del proyecto seleccionado"))
+        self.find_shortcut = QShortcut(QKeySequence("Ctrl+F"), root)
+        self.find_shortcut.activated.connect(self._find_memory)
         layout.addLayout(filters)
-        self.memory_list, self.memory_detail = self._split(layout, 'memoryList', 'memoryDetail', 'Selecciona un recuerdo para ver su contenido.')
+        self.memory_list, self.memory_detail = self._split(layout, 'memoryList', 'memoryDetail', tr('Selecciona un recuerdo para ver su contenido.'))
         footer = QHBoxLayout()
-        self.prev = _button('Anterior', 'previousPage', lambda: self._page(-1))
-        self.next = _button('Siguiente', 'nextPage', lambda: self._page(1))
+        self.prev = _button(tr('Anterior'), 'previousPage', lambda: self._page(-1))
+        self.next = _button(tr('Siguiente'), 'nextPage', lambda: self._page(1))
         self.page_label = _label('')
         for widget in (self.prev, self.next, self.page_label):
             footer.addWidget(widget)
         footer.addStretch()
-        self.delete = _button('Borrar recuerdo…', 'deleteMemory', self._forget)
-        self.archive = _button('Retirar…', 'archiveMemory', self._archive)
+        self.delete = _button(tr('Borrar recuerdo…'), 'deleteMemory', self._forget)
+        self.archive = _button(tr('Retirar…'), 'archiveMemory', self._archive)
         footer.addWidget(self.archive)
         footer.addWidget(self.delete)
         layout.addLayout(footer)
-        self.tabs.addTab(memory, 'Recuerdos')
+        self.tabs.addTab(memory, tr('Recuerdos'))
         requests = QWidget()
         request_layout = QVBoxLayout(requests)
         request_layout.setContentsMargins(14, 14, 14, 12)
-        self.request_list, self.request_detail = self._split(request_layout, 'requestList', 'requestDetail', 'Selecciona una solicitud para revisar la consulta exacta.')
+        self.request_list, self.request_detail = self._split(request_layout, 'requestList', 'requestDetail', tr('Selecciona una solicitud para revisar la consulta exacta.'))
         actions = QHBoxLayout()
         actions.addStretch()
-        self.deny = _button('Denegar…', 'denyRequest', lambda: self._decide('deny'))
-        self.cancel = _button('Cancelar solicitud…', 'cancelRequest', lambda: self._decide('cancel'))
-        self.approve = _button('Aprobar consulta…', 'approveRequest', lambda: self._decide('approve'))
+        self.deny = _button(tr('Denegar…'), 'denyRequest', lambda: self._decide('deny'))
+        self.cancel = _button(tr('Cancelar solicitud…'), 'cancelRequest', lambda: self._decide('cancel'))
+        self.approve = _button(tr('Aprobar consulta…'), 'approveRequest', lambda: self._decide('approve'))
         for widget in (self.deny, self.cancel, self.approve):
             actions.addWidget(widget)
         request_layout.addLayout(actions)
-        self.tabs.addTab(requests, 'Solicitudes')
+        self.tabs.addTab(requests, tr('Solicitudes'))
         from .connection_wizard import Connections
         self.connections = Connections(self)
         from .quick_access import QuickAccess
         self.quick = QuickAccess(self)
-        self.tabs.addTab(self.quick, 'Conexiones')
-        self.tabs.addTab(self.connections, 'Por proyecto')
+        self.tabs.addTab(self.quick, tr('Conexiones'))
+        self.tabs.addTab(self.connections, tr('Por proyecto'))
         from .backup_panel import BackupPanel
         self.backups = BackupPanel(self)
-        self.tabs.addTab(self.backups, 'Copias')
+        self.tabs.addTab(self.backups, tr('Copias'))
         if self.package:
             from .installation_panel import Installation
             self.installation = Installation(self)
-            self.tabs.addTab(self.installation, 'Instalación')
+            self.tabs.addTab(self.installation, tr('Instalación'))
         from .validity_panel import ValidityPanel
         self.validity = ValidityPanel(self)
-        self.tabs.addTab(self.validity, 'Vigencia')
+        self.tabs.addTab(self.validity, tr('Vigencia'))
         from .diagnostics_panel import Diagnostics
         self.diagnostics = Diagnostics(self)
-        self.tabs.addTab(self.diagnostics, 'Diagnóstico')
+        self.tabs.addTab(self.diagnostics, tr('Diagnóstico'))
         self.connections.status(False)
         self.notice = _label('', 'notice')
         self.notice.setWordWrap(True)
-        outer.addWidget(self.notice)
+        bottom = QHBoxLayout()
+        bottom.addWidget(self.notice, 1)
+        self.language_button = ui_language.language_button(self, self._language)
+        bottom.addWidget(self.language_button)
+        outer.addLayout(bottom)
         self.spaces.currentIndexChanged.connect(self._space_changed)
         self.projects.currentIndexChanged.connect(self._project_changed)
         self.search.textChanged.connect(self._search_changed)
@@ -438,11 +456,57 @@ class AdminPanel(QMainWindow):
         self.request_list.currentItemChanged.connect(self._request_selected)
         self.tabs.currentChanged.connect(self._tab_changed)
 
+    def _language(self):
+        if (self._busy or self._closing or self._starter or self._approval or "review_decide" in self._latest or
+                any(page.pending for page in (self.connections, self.quick, self.validity, self.backups))
+                or (self.installation and self.installation.pending)):
+            self.notice.setText(tr("Espera a que termine la operación en curso."))
+            return
+        choice = ui_language.choose(self)
+        if not choice or self._closing:
+            return
+        # Keep the application, service client and worker alive. In-flight reads
+        # for the old widgets can no longer satisfy a new request ticket.
+        index = self.tabs.currentIndex()
+        self._search_delay.stop()
+        self._latest.clear()
+        self._record = self._review = None
+        self._has_next = False
+        self._offset = 0
+        self._project_rows = []
+        self._manual = True
+        self.mode = "loading"
+        previous = self.takeCentralWidget()
+        previous.hide()
+        previous.deleteLater()
+        ui_language.select(choice)
+        self.setWindowTitle(tr("SynapSyS-MemorY · Administración"))
+        self._build()
+        self.tabs.setCurrentIndex(index)
+        self.centralWidget().show()
+        self.language_button.setFocus()
+        self._controls()
+        self._poll_status()
+
+    def _find_memory(self):
+        self.tabs.setCurrentIndex(0)
+        self.search.setFocus()
+        self.search.selectAll()
+
     def _split(self, layout, list_name, detail_name, placeholder):
         splitter = QSplitter(Qt.Orientation.Horizontal)
         listing = _named(QListWidget(), list_name)
         detail = _named(QPlainTextEdit(), detail_name)
+        names = {
+            'memoryList': (tr('Lista de recuerdos'), tr('Contenido del recuerdo')),
+            'requestList': (tr('Solicitudes entre proyectos'), tr('Detalles de la solicitud')),
+        }
+        if list_name in names:
+            listing.setAccessibleName(names[list_name][0])
+            detail.setAccessibleName(names[list_name][1])
         detail.setReadOnly(True)
+        detail.setTabChangesFocus(True)
+        detail.setAccessibleDescription(tr('Solo lectura. Pulsa Tab para pasar al siguiente control.'))
         detail.setPlaceholderText(placeholder)
         detail.document().setDocumentMargin(12)
         splitter.addWidget(listing)
@@ -542,7 +606,7 @@ class AdminPanel(QMainWindow):
         self.mode = mode
         if mode != 'online' and self._approval is not None:
             self._approval.reject()
-        self.mode_label.setText({'online': 'En línea', 'offline': 'Sin conexión · solo lectura', 'error': 'Error de acceso'}.get(mode, 'Conectando…'))
+        self.mode_label.setText({'online': tr('En línea'), 'offline': tr('Sin conexión · solo lectura'), 'error': tr('Error de acceso')}.get(mode, tr('Conectando…')))
         self.mode_label.setProperty('mode', mode)
         self.mode_label.style().unpolish(self.mode_label)
         self.mode_label.style().polish(self.mode_label)
@@ -555,7 +619,7 @@ class AdminPanel(QMainWindow):
         if self.installation:
             self.installation.check(mode == 'online')
         if mode == 'error':
-            self.notice.setText(_text(reason) or 'No se pudo acceder a Memory.')
+            self.notice.setText(_text(tr(reason)) or tr('No se pudo acceder a Memory.'))
         self._controls()
 
     @Slot(int, str, object, str)
@@ -589,9 +653,9 @@ class AdminPanel(QMainWindow):
             self._show_approval(None if error else value)
             return
         if op == 'review_decide':
-            self.notice.setText('Solicitud caducada o no disponible.' if error else
-                                'Autorización enviada. Comprueba el resultado en el chat.'
-                                if value['accepted'] else 'Operación cancelada.')
+            self.notice.setText(tr('Solicitud caducada o no disponible.') if error else
+                                tr('Autorización enviada. Comprueba el resultado en el chat.')
+                                if value['accepted'] else tr('Operación cancelada.'))
             if not error and value['accepted']:
                 QTimer.singleShot(900, self, self._refresh)
             return
@@ -599,6 +663,8 @@ class AdminPanel(QMainWindow):
             mode, reason = ('error', '') if error else value
             changed = self.mode != mode
             self._mode(mode, reason)
+            if changed:
+                ui_language.announce(self.mode_label, self.mode_label.text())
             if changed or self._manual:
                 self._manual = False
                 self._invalidate_lists()
@@ -614,11 +680,11 @@ class AdminPanel(QMainWindow):
             self._busy = False
             self._controls()
             if op == 'forget' and (error == 'conflict' or (not error and not value)):
-                self.notice.setText('El recuerdo cambió o dejó de existir. Selecciónalo de nuevo para revisar su versión.')
+                self.notice.setText(tr('El recuerdo cambió o dejó de existir. Selecciónalo de nuevo para revisar su versión.'))
             elif error:
-                self.notice.setText('La operación no se pudo confirmar. Revisa el estado y los datos antes de repetirla.')
+                self.notice.setText(tr('La operación no se pudo confirmar. Revisa el estado y los datos antes de repetirla.'))
             else:
-                self.notice.setText({'forget': 'Recuerdo borrado.', 'approve': 'Consulta aprobada.', 'deny': 'Solicitud denegada.', 'cancel': 'Solicitud cancelada.'}[op])
+                self.notice.setText({'forget': tr('Recuerdo borrado.'), 'approve': tr('Consulta aprobada.'), 'deny': tr('Solicitud denegada.'), 'cancel': tr('Solicitud cancelada.')}[op])
             if op == 'forget':
                 self._load_memories()
                 self._send('projects')
@@ -630,7 +696,7 @@ class AdminPanel(QMainWindow):
             # A fresh status result will request the matching lists.
             return
         if error:
-            self.notice.setText('No se pudo completar la lectura. Actualiza el panel para reintentarlo.')
+            self.notice.setText(tr('No se pudo completar la lectura. Actualiza el panel para reintentarlo.'))
             self._poll_status()
             return
         if op == 'projects':
@@ -642,8 +708,8 @@ class AdminPanel(QMainWindow):
                 return
             self.memory_list.clear()
             for row in value[:PAGE]:
-                self._item(self.memory_list, (_text(row['title']) or _text(row['preview']) or '(sin título)') + '\n' + _date(row['updated_ms'], milliseconds=True), row['id'])
-            self.page_label.setText(f'{self._offset + 1}–{self._offset + min(PAGE, len(value))}' if value else 'Sin recuerdos')
+                self._item(self.memory_list, (_text(row['title']) or _text(row['preview']) or tr('(sin título)')) + '\n' + _date(row['updated_ms'], milliseconds=True), row['id'])
+            self.page_label.setText(f'{self._offset + 1}–{self._offset + min(PAGE, len(value))}' if value else tr('Sin recuerdos'))
             self._controls()
         elif op == 'get' and value:
             self._record = value
@@ -652,11 +718,11 @@ class AdminPanel(QMainWindow):
         elif op == 'requests':
             self.request_list.clear()
             for row in value:
-                origin = ('Varios destinos' if row.get('kind') == 'multi'
+                origin = (tr('Varios destinos') if row.get('kind') == 'multi'
                           else _scope_name(row.get('source_project')))
                 self._item(self.request_list, origin + ' → ' + _scope_name(row['recipient_project']) + '\n' + _state(row['state']), row['request_id'])
             if not value:
-                self.request_detail.setPlaceholderText('No hay solicitudes pendientes ni aprobadas.')
+                self.request_detail.setPlaceholderText(tr('No hay solicitudes pendientes ni aprobadas.'))
         elif op == 'review':
             self._review = value
             self.request_detail.setPlainText(_review_view(value))
@@ -747,7 +813,7 @@ class AdminPanel(QMainWindow):
     def _load_requests(self):
         self.request_list.clear()
         self._reset_request()
-        self.request_detail.setPlaceholderText('Selecciona una solicitud para revisar la consulta exacta.')
+        self.request_detail.setPlaceholderText(tr('Selecciona una solicitud para revisar la consulta exacta.'))
         if self.mode == 'online':
             self._send('requests')
 
@@ -758,11 +824,12 @@ class AdminPanel(QMainWindow):
         box.setTextFormat(PLAIN)
         box.setText(text)
         button = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
-        cancel = box.addButton('Volver', QMessageBox.ButtonRole.RejectRole)
-        if title != 'Cancelar solicitud':
-            cancel.setText('Cancelar')
+        cancel = box.addButton(tr('Volver'), QMessageBox.ButtonRole.RejectRole)
+        if title != tr('Cancelar solicitud'):
+            cancel.setText(tr('Cancelar'))
         box.setDefaultButton(cancel)
         box.setEscapeButton(cancel)
+        cancel.setFocus()
         box.exec()
         return box.clickedButton() is button
 
@@ -770,10 +837,8 @@ class AdminPanel(QMainWindow):
         row = self._record
         if self.mode != 'online' or self._busy or row is None or self.validity.pending:
             return
-        summary = (f"¿Retirar «{_text(row['title'])}» de {_text(row['space'])} / {_scope_name(row['project'])}? "
-                   "Se conservará en Vigencia y dejará de aparecer en las consultas de la IA. "
-                   "Retirarlo no recuperará ninguna versión anterior.")
-        if (self._confirm('Retirar de las consultas', summary, 'Retirar') and self._record is row
+        summary = (tr('¿Retirar «{}» de {} / {}? Se conservará en Vigencia y dejará de aparecer en las consultas de la IA. Retirarlo no recuperará ninguna versión anterior.').format(_text(row['title']), _text(row['space']), _scope_name(row['project'])))
+        if (self._confirm(tr('Retirar de las consultas'), summary, tr('Retirar')) and self._record is row
                 and self.mode == 'online' and not self.validity.pending):
             self._busy = True
             self._reset_record()
@@ -784,9 +849,8 @@ class AdminPanel(QMainWindow):
         row = self._record
         if self.mode != 'online' or self._busy or row is None:
             return
-        summary = (f"¿Borrar «{_text(row.get('title')) or '(sin título)'}» de {_scope_name(row['project'])}?\n\n"
-                   f"Espacio · {_text(row['space'])}\nID · {_text(row['id'])}\nRevisión · {row['revision']}")
-        if self._confirm('Borrar recuerdo', summary, 'Borrar recuerdo') and self._record is row and self.mode == 'online':
+        summary = (tr('¿Borrar «{}» de {}?\n\nEspacio · {}\nID · {}\nRevisión · {}').format(_text(row.get('title')) or tr('(sin título)'), _scope_name(row['project']), _text(row['space']), _text(row['id']), row['revision']))
+        if self._confirm(tr('Borrar recuerdo'), summary, tr('Borrar recuerdo')) and self._record is row and self.mode == 'online':
             self._busy = True
             self._reset_record()
             self._send('forget', space=row['space'], project=row['project'], uid=row['id'], expected_revision=row['revision'])
@@ -795,11 +859,11 @@ class AdminPanel(QMainWindow):
         row = self._review
         if self.mode != 'online' or self._busy or row is None:
             return
-        label = {'approve': 'Aprobar consulta', 'deny': 'Denegar solicitud', 'cancel': 'Cancelar solicitud'}[op]
+        label = {'approve': tr('Aprobar consulta'), 'deny': tr('Denegar solicitud'), 'cancel': tr('Cancelar solicitud')}[op]
         text = _review_view(row)
         destinations = show_labels = None
         if op == 'approve':
-            text += '\n\nEl chat receptor podrá conservar los extractos, aunque la coincidencia solo aparezca en el título o las etiquetas.'
+            text += tr('\n\nEl chat receptor podrá conservar los extractos, aunque la coincidencia solo aparezca en el título o las etiquetas.')
             if row.get('kind') == 'multi' and row['state'] == 'pending':
                 # El propietario fija el conjunto exacto y la etiqueta de origen.
                 dialog = _MultiDestinationDialog(self, row.get('candidate_projects') or [],
@@ -808,10 +872,10 @@ class AdminPanel(QMainWindow):
                 if choice is None or self._review is not row or self.mode != 'online':
                     return
                 destinations, show_labels = choice
-                text += ('\n\nDestinos elegidos · '
+                text += (tr('\n\nDestinos elegidos · ')
                          + ', '.join(_scope_name(name) for name in destinations)
-                         + '\nEtiqueta de origen · '
-                         + ('se comparte' if show_labels else 'no se comparte'))
+                         + tr('\nEtiqueta de origen · ')
+                         + (tr('se comparte') if show_labels else tr('no se comparte')))
         if self._confirm(label, text, label) and self._review is row and self.mode == 'online':
             self._busy = True
             self._reset_request()
@@ -834,7 +898,7 @@ class AdminPanel(QMainWindow):
     def _start_service(self):
         if self._starter is not None or not self.allow_start or self.mode != 'offline':
             return
-        if not self._confirm('Iniciar Memory', '¿Iniciar el broker de memoria del usuario?', 'Iniciar Memory') or self.mode != 'offline':
+        if not self._confirm(tr('Iniciar Memory'), tr('¿Iniciar el broker de memoria del usuario?'), tr('Iniciar Memory')) or self.mode != 'offline':
             return
         self._starter = QProcess(self)
         self._starter.finished.connect(self._service_done)
@@ -851,7 +915,7 @@ class AdminPanel(QMainWindow):
         self._starter.deleteLater()
         self._starter = None
         self._controls()
-        self.notice.setText('Inicio solicitado.' if ok else 'No se pudo iniciar el servicio de usuario.')
+        self.notice.setText(tr('Inicio solicitado.') if ok else tr('No se pudo iniciar el servicio de usuario.'))
         self._refresh()
 
     def closeEvent(self, event):
@@ -874,17 +938,18 @@ class AdminPanel(QMainWindow):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Panel de administración de SynapSyS-MemorY')
+    parser = argparse.ArgumentParser(description=tr('Panel de administración de SynapSyS-MemorY'))
     parser.add_argument('--db', type=Path)
     parser.add_argument('--admin-socket', type=Path)
     parser.add_argument('--admin-key-file', type=Path)
-    parser.add_argument('--harness-registry', type=Path, help='Registro privado de proyectos de este perfil de Harness')
+    parser.add_argument('--harness-registry', type=Path, help=tr('Registro privado de proyectos de este perfil de Harness'))
     args = parser.parse_args(argv)
     paths = (args.db, args.admin_socket, args.admin_key_file)
     if any(paths) and not all(paths):
-        parser.error('Para un entorno personalizado, indica --db, --admin-socket y --admin-key-file')
+        parser.error(tr('Para un entorno personalizado, indica --db, --admin-socket y --admin-key-file'))
     application = QApplication.instance() or QApplication([sys.argv[0]])
     _apply_dark_theme(application)
+    ui_language.select(ui_language.preference())
     application.setDesktopFileName('org.synapsys.MemoryPanel')
     application.setWindowIcon(QIcon(str(Path(__file__).with_name('assets') / 'org.synapsys.MemoryPanel.png')))
     factory = (lambda: PanelClient(*paths)) if all(paths) else PanelClient.default
@@ -903,12 +968,23 @@ def main(argv=None):
             resume = reactivation(client) if package else None
             if resume or needs_setup() or (package and not (client.admin_key_file.parent.parent /
                     'systemd/user/synapsys-memory-broker.service').exists()):
-                dialog = SetupDialog(resume=resume)
-                if dialog.exec() != SetupDialog.DialogCode.Accepted:
-                    return 0
+                saved = None
+                while True:
+                    dialog = SetupDialog(resume=resume)
+                    if saved:
+                        dialog.approvals.setChecked(saved[0])
+                        dialog.auto_start.setChecked(saved[1])
+                    result = dialog.exec()
+                    if not dialog.reopen_language:
+                        if result != SetupDialog.DialogCode.Accepted:
+                            return 0
+                        break
+                    saved = (dialog.approvals.isChecked(), dialog.auto_start.isChecked())
+                    ui_language.select(dialog.reopen_language)
+                    dialog.deleteLater()
         except (ValueError, RuntimeError, OSError, subprocess.SubprocessError):
-            QMessageBox.warning(None, 'Instalación de Memory',
-                'No se pudo verificar la instalación. Comprueba el paquete y la configuración del servicio.')
+            QMessageBox.warning(None, tr('Instalación de Memory'),
+                tr('No se pudo verificar la instalación. Comprueba el paquete y la configuración del servicio.'))
             return 1
     from .harness import DEFAULT_REGISTRY
     registry = args.harness_registry or (DEFAULT_REGISTRY if not any(paths) and DEFAULT_REGISTRY.is_file() else None)

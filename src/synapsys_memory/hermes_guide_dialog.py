@@ -1,4 +1,5 @@
 """Choose the Hermes profile that receives the optional project guide."""
+from .ui_language import tr
 import os
 from pathlib import Path
 
@@ -14,19 +15,20 @@ from .hermes_guide import set_profile_guide
 class HermesGuideDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Guía de Hermes")
+        self.setWindowTitle(tr("Guía de Hermes"))
         layout = QVBoxLayout(self)
-        description = QLabel("Añade a SOUL.md instrucciones para abrir proyectos con los permisos que elijas. "
-                             "El perfil las leerá al iniciar un chat general.")
+        description = QLabel(tr("Añade a SOUL.md instrucciones para abrir proyectos con los permisos que elijas. "
+                             "El perfil las leerá al iniciar un chat general."))
         description.setWordWrap(True)
         layout.addWidget(description)
         row = QHBoxLayout()
-        label = QLabel("Perfil de Hermes")
+        label = QLabel(tr("Perfil de Hermes"))
         self.profiles = QComboBox()
         label.setBuddy(self.profiles)
+        self.profiles.setAccessibleName(tr("Perfil de Hermes"))
         row.addWidget(label)
         row.addWidget(self.profiles, 1)
-        browse = QPushButton("Elegir carpeta…")
+        browse = QPushButton(tr("Elegir carpeta…"))
         browse.clicked.connect(self._browse)
         row.addWidget(browse)
         layout.addLayout(row)
@@ -35,8 +37,9 @@ class HermesGuideDialog(QDialog):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        self.enable = buttons.addButton("Activar guía", QDialogButtonBox.ButtonRole.ActionRole)
-        self.disable = buttons.addButton("Retirar guía", QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText(tr("Cerrar"))
+        self.enable = buttons.addButton(tr("Activar guía"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.disable = buttons.addButton(tr("Retirar guía"), QDialogButtonBox.ButtonRole.ActionRole)
         self.enable.clicked.connect(lambda: self._apply(True))
         self.disable.clicked.connect(lambda: self._apply(False))
         buttons.rejected.connect(self.reject)
@@ -58,10 +61,10 @@ class HermesGuideDialog(QDialog):
         selected = self.profiles.currentData() is not None
         self.enable.setEnabled(selected)
         self.disable.setEnabled(selected)
-        self.status.setText("" if selected else "Elige la carpeta de un perfil de Hermes que contenga SOUL.md.")
+        self.status.setText("" if selected else tr("Elige la carpeta de un perfil de Hermes que contenga SOUL.md."))
 
     def _browse(self):
-        path = QFileDialog.getExistingDirectory(self, "Carpeta del perfil de Hermes", str(self.home))
+        path = QFileDialog.getExistingDirectory(self, tr("Carpeta del perfil de Hermes"), str(self.home))
         if path:
             index = self.profiles.findData(path)
             if index < 0:
@@ -73,7 +76,7 @@ class HermesGuideDialog(QDialog):
         try:
             set_profile_guide(self.profiles.currentData(), enable=enable)
         except (ValueError, OSError) as exc:
-            self.status.setText(str(exc))
+            self.status.setText(tr(str(exc)))
         else:
-            self.status.setText("Guía activa. Abre un chat general nuevo en este perfil." if enable
-                                else "Guía retirada de este perfil.")
+            self.status.setText(tr("Guía activa. Abre un chat general nuevo en este perfil.") if enable
+                                else tr("Guía retirada de este perfil."))

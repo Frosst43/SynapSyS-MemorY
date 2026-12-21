@@ -1,4 +1,5 @@
 """Owner-only connection diagnostics. No tool calls or automatic repairs."""
+from .ui_language import date_pattern, tr
 from datetime import datetime
 
 from PySide6.QtCore import QSignalBlocker, QTimer, Qt
@@ -34,17 +35,17 @@ class Diagnostics(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(12)
-        self.reload = button("Comprobar ahora", self.refresh)
+        self.reload = button(tr("Comprobar ahora"), self.refresh)
         self.clock = label("", "hint")
         self.clock.setWordWrap(False)
-        layout.addLayout(row(label("Estado de las conexiones", "section"), None, self.clock, self.reload))
-        layout.addWidget(label("Una sesión válida permite el acceso. La última llamada indica si el conector "
-                               "recibió una petición de herramienta en esa sesión.", "hint"))
+        layout.addLayout(row(label(tr("Estado de las conexiones"), "section"), None, self.clock, self.reload))
+        layout.addWidget(label(tr("Una sesión válida permite el acceso. La última llamada indica si el conector "
+                               "recibió una petición de herramienta en esa sesión."), "hint"))
         self.table = QTreeWidget()
-        self.table.setAccessibleName("Diagnóstico por conexión de escritorio")
+        self.table.setAccessibleName(tr("Diagnóstico por conexión de escritorio"))
         self.table.setRootIsDecorated(False)
         self.table.setMinimumHeight(190)
-        self.table.setHeaderLabels(["Cliente", "Ámbito", "Sesión", "Última llamada MCP", "Resultado", "Hora local"])
+        self.table.setHeaderLabels([tr("Cliente"), tr("Ámbito"), tr("Sesión"), tr("Última llamada MCP"), tr("Resultado"), tr("Hora local")])
         self.table.setStyleSheet("""
             QTreeWidget {background:#121317;border:1px solid #373942;border-radius:8px;outline:0;}
             QTreeWidget::item {height:46px;padding:0 6px;}
@@ -59,12 +60,12 @@ class Diagnostics(QWidget):
         self.table.currentItemChanged.connect(self.selected)
         layout.addWidget(self.table, 1)
         self.help = label("", "hint")
-        self.cleanup = button("Reparar entrada…", self.repair)
+        self.cleanup = button(tr("Reparar entrada…"), self.repair)
         help_row = row(self.help, self.cleanup)
         help_row.setStretch(0, 1)
         layout.addLayout(help_row)
-        layout.addWidget(label("Se actualiza cada 5 segundos. El servicio conserva solo la última operación "
-                               "de cada sesión, sin consultas ni respuestas.", "hint"))
+        layout.addWidget(label(tr("Se actualiza cada 5 segundos. El servicio conserva solo la última operación "
+                               "de cada sesión, sin consultas ni respuestas."), "hint"))
         self.timer = QTimer(self)
         self.timer.setInterval(5000)
         self.timer.timeout.connect(self.refresh)
@@ -86,7 +87,7 @@ class Diagnostics(QWidget):
             self.rows = []
             self.table.clear()
             self.clock.clear()
-            self.help.setText("Inicia el servicio de Memory para comprobar las sesiones.")
+            self.help.setText(tr("Inicia el servicio de Memory para comprobar las sesiones."))
         self.controls()
         if changed and online and self.isVisible():
             self.refresh()
@@ -106,17 +107,17 @@ class Diagnostics(QWidget):
         self.controls()
         if not item:
             return
-        text = STATES[item["state"]][1]
+        text = tr(STATES[item["state"]][1])
         if item.get("repair"):
-            text += " Puedes retirar la entrada de Memory y conservar los demás ajustes."
+            text += tr(" Puedes retirar la entrada de Memory y conservar los demás ajustes.")
         if item["last"]:
             status = item["last"]["status"]
-            text = {"error": "La llamada falló. Revisa los argumentos y vuelve a abrir el cliente si se repite.",
-                    "review": "El resultado requiere revisión. Comprueba la vigencia del recuerdo o del relevo.",
-                    "empty": "La herramienta respondió correctamente sin encontrar datos.",
-                    "cancelled": "La petición se canceló. No se reintentará automáticamente.",
-                    "expired": "La petición caducó. Solicítala otra vez si todavía es necesaria."}.get(
-                        status, "El conector atendió la llamada. Esto no confirma que la IA haya usado la respuesta.")
+            text = {"error": tr("La llamada falló. Revisa los argumentos y vuelve a abrir el cliente si se repite."),
+                    "review": tr("El resultado requiere revisión. Comprueba la vigencia del recuerdo o del relevo."),
+                    "empty": tr("La herramienta respondió correctamente sin encontrar datos."),
+                    "cancelled": tr("La petición se canceló. No se reintentará automáticamente."),
+                    "expired": tr("La petición caducó. Solicítala otra vez si todavía es necesaria.")}.get(
+                        status, tr("El conector atendió la llamada. Esto no confirma que la IA haya usado la respuesta."))
         self.help.setText(text)
 
     def refresh(self):
@@ -133,10 +134,10 @@ class Diagnostics(QWidget):
         self.controls()
         try:
             title = self.table.currentItem().text(0)
-            accepted = self.panel._confirm("Reparar entrada de " + title,
-                "Se retirará únicamente la entrada de Memory del perfil seleccionado. "
-                "Los demás ajustes y los recuerdos se conservan. El acceso seguirá revocado.",
-                "Retirar entrada")
+            accepted = self.panel._confirm(tr("Reparar entrada de ") + title,
+                tr("Se retirará únicamente la entrada de Memory del perfil seleccionado. "
+                "Los demás ajustes y los recuerdos se conservan. El acceso seguirá revocado."),
+                tr("Retirar entrada"))
         finally:
             self.confirming = False
             self.controls()
@@ -155,17 +156,17 @@ class Diagnostics(QWidget):
             self.table.clear()
             counts = {}
             for item in self.rows:
-                name = CLIENTS.get(item["client"], "Desconocido")
+                name = tr(CLIENTS.get(item["client"], tr("Desconocido")))
                 counts[name] = counts.get(name, 0) + 1
                 if counts[name] > 1:
                     name += f" · {counts[name]}"
                 event = item["last"]
-                data = [name, SCOPES[item["scope"]], STATES[item["state"]][0]]
+                data = [name, tr(SCOPES[item["scope"]]), tr(STATES[item["state"]][0])]
                 if event:
-                    data += [event["tool"], RESULTS[event["status"]],
-                             datetime.fromtimestamp(event["at"]).strftime("%d/%m %H:%M:%S")]
+                    data += [event["tool"], tr(RESULTS[event["status"]]),
+                             datetime.fromtimestamp(event["at"]).strftime(date_pattern(short=True) + " %H:%M:%S")]
                 else:
-                    data += ["Sin llamadas" if item["state"] == "valid" else "—", "—", "—"]
+                    data += [tr("Sin llamadas") if item["state"] == "valid" else "—", "—", "—"]
                 entry = QTreeWidgetItem(self.table, data)
                 entry.setForeground(2, QColor("#87e6bf" if item["state"] == "valid" else "#efc480"))
                 if event:
@@ -173,9 +174,9 @@ class Diagnostics(QWidget):
             if self.rows:
                 self.table.setCurrentItem(self.table.topLevelItem(max(0, min(old, len(self.rows)-1))))
         if error:
-            self.help.setText("No se pudo verificar el estado. Comprueba el servicio y actualiza la lista.")
+            self.help.setText(tr("No se pudo verificar el estado. Comprueba el servicio y actualiza la lista."))
             self.clock.clear()
         else:
-            self.clock.setText("Última comprobación · " + datetime.now().strftime("%H:%M:%S"))
+            self.clock.setText(tr("Última comprobación · ") + datetime.now().strftime("%H:%M:%S"))
             self.selected()
         self.controls()

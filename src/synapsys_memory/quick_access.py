@@ -1,4 +1,5 @@
 """Quick access to shared Memory. Project-specific links stay separate."""
+from .ui_language import tr
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -13,7 +14,7 @@ class Switch(QCheckBox):
     def __init__(self, client):
         super().__init__()
         self.setObjectName(client + "Switch")
-        self.setAccessibleName("Memory en " + client)
+        self.setAccessibleName(tr("Memory en ") + client)
         self.setFixedSize(54, 32)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -55,22 +56,29 @@ class ClientRow(QFrame):
         desc.addWidget(self.detail)
         layout.addLayout(desc, 1)
         self.choice = QComboBox()
-        self.choice.setAccessibleName("Perfil de " + title)
+        self.choice.setAccessibleName(tr("Perfil de ") + title)
         self.choice.setFixedWidth(200)
         self.choice.currentIndexChanged.connect(self.render)
         layout.addWidget(self.choice)
-        self.repair = QPushButton("Revisar permisos")
+        self.repair = QPushButton(tr("Revisar permisos"))
         self.repair.clicked.connect(self.fix)
         layout.addWidget(self.repair)
-        self.auto = QCheckBox("Autoguardado")
-        self.auto.setAccessibleName("Autoguardado de relevo en " + title)
-        self.auto.setToolTip("Guarda el relevo en la memoria general compartida al terminar una tarea.")
+        self.auto = QCheckBox(tr("Autoguardado"))
+        self.auto.setAccessibleName(tr("Autoguardado de relevo en ") + title)
+        self.auto.setToolTip(tr("Guarda el relevo en la memoria general compartida al terminar una tarea."))
         self.auto.clicked.connect(self.change_auto)
         layout.addWidget(self.auto)
         self.toggle = Switch(key)
+        self.toggle.setAccessibleDescription(tr("Activar o desactivar Memory para {}").format(title))
         self.toggle.clicked.connect(self.change)
         layout.addWidget(self.toggle)
         self.fill([])
+
+    @staticmethod
+    def profile_name(item):
+        # A custom folder name may itself match a UI label.
+        name = item["name"]
+        return name if Path(item["folder"]).name == name else tr(name)
 
     def current(self):
         idx = self.choice.currentIndex()
@@ -82,7 +90,8 @@ class ClientRow(QFrame):
         self.choice.blockSignals(True)
         self.choice.clear()
         for item in self.items:
-            self.choice.addItem(("● " if item.get("active") else "") + item["name"], item["folder"])
+            name = self.profile_name(item)
+            self.choice.addItem(("● " if item.get("active") else "") + name, item["folder"])
             self.choice.setItemData(self.choice.count()-1, item["folder"], Qt.ItemDataRole.ToolTipRole)
         index = self.choice.findData(prior) if prior else -1
         if index < 0:
@@ -101,19 +110,20 @@ class ClientRow(QFrame):
         self.auto.setChecked(bool(on and item.get("autosave")))
         self.toggle.setChecked(on)
         self.repair.setVisible(cleanup)
-        self.repair.setText("Retirar entrada")
+        self.repair.setText(tr("Retirar entrada"))
+        self.repair.setAccessibleName(tr("Retirar entrada") + " · " + self.key)
         self.toggle.setEnabled(bool(item and not cleanup and not item["problem"]))
-        self.toggle.setToolTip("Desactivar Memory" if on else "Activar Memory")
-        self.status.setText("Activa" if on else "Sin acceso" if cleanup else "Desactivada" if item else "Sin perfil")
+        self.toggle.setToolTip(tr("Desactivar Memory") if on else tr("Activar Memory"))
+        self.status.setText(tr("Activa") if on else tr("Sin acceso") if cleanup else tr("Desactivada") if item else tr("Sin perfil"))
         self.status.setStyleSheet("color:#86e2bd;" if on else "color:#bbbcc8;")
         if not item:
-            text = "Abre el cliente una vez o usa la pestaña Por proyecto."
+            text = tr("Abre el cliente una vez o usa la pestaña Por proyecto.")
         elif locked:
-            text = "Al activar, revisa los permisos de la carpeta."
+            text = tr("Al activar, revisa los permisos de la carpeta.")
         elif cleanup:
-            text = "Se ha revocado el acceso. Revisa la entrada pendiente."
+            text = tr("Se ha revocado el acceso. Revisa la entrada pendiente.")
         else:
-            text = item["problem"] or item["path"]
+            text = tr(item["problem"]) or item["path"]
         home = str(Path.home()) + "/"
         if text.startswith(home):
             text = "~/" + text[len(home):]
@@ -127,13 +137,9 @@ class ClientRow(QFrame):
         if not item or not item.get("active"):
             return
         if enabled and not self.page.panel._confirm(
-                "Compartir relevos automáticamente",
-                f"Perfil de {self.key} · {item['name']}\n\n"
-                "Al terminar una tarea o despedirte, el asistente podrá guardar la decisión, "
-                "lo hecho y el siguiente paso sin pedir permiso cada vez. Todos los perfiles "
-                "de la memoria general podrán leerlos. No lo actives para trabajo privado. "
-                "Depende de la IA y no se garantiza si cierras el chat de golpe.",
-                "Activar autoguardado"):
+                tr("Compartir relevos automáticamente"),
+                tr('Perfil de {} · {}\n\nAl terminar una tarea o despedirte, el asistente podrá guardar la decisión, lo hecho y el siguiente paso sin pedir permiso cada vez. Todos los perfiles de la memoria general podrán leerlos. No lo actives para trabajo privado. Depende de la IA y no se garantiza si cierras el chat de golpe.').format(self.key, self.profile_name(item)),
+                tr("Activar autoguardado")):
             return
         self.page.request("auto_on" if enabled else "auto_off", item)
 
@@ -151,11 +157,11 @@ class ClientRow(QFrame):
             self.page.request("off", item)
         elif item["protect"]:
             paths = "\n".join(f"{p}   {mode:o} → {mode & ~0o020:o}" for p, _, _, mode in item["protect"])
-            message = ("Estas carpetas permiten que otros miembros del grupo escriban en ellas. "
+            message = (tr("Estas carpetas permiten que otros miembros del grupo escriban en ellas. "
                        "Se quitará ese permiso solo en las rutas indicadas. El cambio se conserva "
-                       "al desactivar Memory. No se modificarán sus archivos ni subcarpetas.\n\n" + paths)
-            message += "\n\nDespués se comprobará el perfil y se activará Memory si es compatible."
-            if self.page.panel._confirm("Proteger carpetas y activar Memory", message, "Proteger y activar"):
+                       "al desactivar Memory. No se modificarán sus archivos ni subcarpetas.\n\n") + paths)
+            message += tr("\n\nDespués se comprobará el perfil y se activará Memory si es compatible.")
+            if self.page.panel._confirm(tr("Proteger carpetas y activar Memory"), message, tr("Proteger y activar")):
                 self.page.request("protect_on", item)
 
 
@@ -177,16 +183,16 @@ class QuickAccess(QWidget):
         layout.setContentsMargins(24, 18, 24, 12)
         layout.setSpacing(10)
         top = QHBoxLayout()
-        top.addWidget(label("Memoria general", "quickTitle"), 1)
-        self.reload = QPushButton("Actualizar")
+        top.addWidget(label(tr("Memoria general"), "quickTitle"), 1)
+        self.reload = QPushButton(tr("Actualizar"))
         self.reload.clicked.connect(self.refresh)
-        diagnostics = QPushButton("Diagnóstico")
+        diagnostics = QPushButton(tr("Diagnóstico"))
         diagnostics.clicked.connect(lambda: self.panel.tabs.setCurrentWidget(self.panel.diagnostics))
         top.addWidget(diagnostics)
         top.addWidget(self.reload)
         layout.addLayout(top)
-        layout.addWidget(label("Los asistentes que actives podrán consultar y guardar notas en una misma "
-                               "memoria. Al desactivarlos, tus recuerdos se conservan.", "hint"))
+        layout.addWidget(label(tr("Los asistentes que actives podrán consultar y guardar notas en una misma "
+                               "memoria. Al desactivarlos, tus recuerdos se conservan."), "hint"))
         self.rows = {}
         for key, title in (("harness", "Harness"), ("hermes", "Hermes"), ("opencode", "OpenCode")):
             item = ClientRow(self, key, title)
@@ -195,8 +201,8 @@ class QuickAccess(QWidget):
         self.message = label("", "change")
         layout.addWidget(self.message)
         layout.addStretch()
-        layout.addWidget(label("Reabre el cliente tras cambiar las opciones. Puedes cerrar esta ventana. Prueba «continúa» en un chat nuevo. "
-                               "Para separar proyectos, usa Por proyecto.", "hint"))
+        layout.addWidget(label(tr("Reabre el cliente tras cambiar las opciones. Puedes cerrar esta ventana. Prueba «continúa» en un chat nuevo. "
+                               "Para separar proyectos, usa Por proyecto."), "hint"))
         self.timer = QTimer(self)
         self.timer.setInterval(60000)
         self.timer.timeout.connect(self.maintain)
@@ -208,7 +214,7 @@ class QuickAccess(QWidget):
         self.online = online
         self.setEnabled(online and not self.pending)
         if not online:
-            self.message.setText("Inicia Memory para comprobar las conexiones.")
+            self.message.setText(tr("Inicia Memory para comprobar las conexiones."))
         elif changed:
             self.message.clear()
             self.maintain()
@@ -226,7 +232,7 @@ class QuickAccess(QWidget):
         self.pending = action
         self.setEnabled(False)
         if action != "maintain":
-            self.message.setText("Comprobando perfiles…" if action == "scan" else "Aplicando cambios…")
+            self.message.setText(tr("Comprobando perfiles…") if action == "scan" else tr("Aplicando cambios…"))
         self.panel._send("general_memory", action=action, item=item)
 
     def complete(self, value, error):
@@ -235,7 +241,7 @@ class QuickAccess(QWidget):
         if error:
             self.message.setStyleSheet("color:#ffac98;")
             self.message.setText(error if error != "unavailable" else
-                "No se pudo completar. Comprueba los permisos y pulsa Actualizar.")
+                tr("No se pudo completar. Comprueba los permisos y pulsa Actualizar."))
             return
         if operation == "maintain":
             if self.isVisible():
@@ -244,8 +250,8 @@ class QuickAccess(QWidget):
         for row in self.rows.values():
             row.fill(value)
         self.message.setStyleSheet("color:#93e5c4;")
-        self.message.setText({"auto_on": "Autoguardado compartido activado. Vuelve a abrir el cliente.",
-                              "auto_off": "Autoguardado desactivado. Se conservan los relevos anteriores.",
-                              "on": "Memory activada. Prueba «Recuerda que mi color favorito es el azul».",
-                              "off": "Memory desactivada. Se ha retirado el acceso.",
-                              "protect_on": "Permisos actualizados y Memory activada."}.get(operation, ""))
+        self.message.setText({"auto_on": tr("Autoguardado compartido activado. Vuelve a abrir el cliente."),
+                              "auto_off": tr("Autoguardado desactivado. Se conservan los relevos anteriores."),
+                              "on": tr("Memory activada. Prueba «Recuerda que mi color favorito es el azul»."),
+                              "off": tr("Memory desactivada. Se ha retirado el acceso."),
+                              "protect_on": tr("Permisos actualizados y Memory activada.")}.get(operation, ""))

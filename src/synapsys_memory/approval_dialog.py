@@ -1,4 +1,5 @@
 """One owner decision per exact cross-project operation."""
+from .ui_language import tr
 import math
 import time
 
@@ -13,7 +14,7 @@ class ApprovalDialog(QDialog):
         self.view = view
         self.confirmed = False
         self.setObjectName("projectApproval")
-        self.setWindowTitle("SynapSyS-MemorY · Confirmación del propietario")
+        self.setWindowTitle(tr("SynapSyS-MemorY · Confirmación del propietario"))
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.setMinimumWidth(560)
         self.resize(650, 540)
@@ -45,29 +46,32 @@ class ApprovalDialog(QDialog):
             widget = QPlainTextEdit()
             widget.setObjectName(name)
             widget.setReadOnly(True)
+            widget.setTabChangesFocus(True)
+            widget.setAccessibleName({"before": tr("Texto original"), "query": tr("Consulta exacta"),
+                                      "after": tr("Texto propuesto")}[name])
             widget.setPlainText(content)
             widget.setMinimumHeight(78)
             layout.addWidget(widget, 1)
 
         op = view["operation"]
         label("SYNAPSYS-MEMORY    /    " + view["space"], "brand")
-        label({"choose_note": "¿En qué proyecto guardamos esta nota?",
-               "linked_read": "Consultar recuerdos del proyecto vinculado",
-               "note": "Crear una nota en otro proyecto", "update": "Corregir un recuerdo en otro proyecto",
-               "edit": "Modificar un archivo en otro proyecto",
-               "count_lines": "Contar líneas en otro proyecto"}[op], "action")
+        label({"choose_note": tr("¿En qué proyecto guardamos esta nota?"),
+               "linked_read": tr("Consultar recuerdos del proyecto vinculado"),
+               "note": tr("Crear una nota en otro proyecto"), "update": tr("Corregir un recuerdo en otro proyecto"),
+               "edit": tr("Modificar un archivo en otro proyecto"),
+               "count_lines": tr("Contar líneas en otro proyecto")}[op], "action")
         route = QWidget()
         route.setObjectName("scope")
         cols = QHBoxLayout(route)
-        for key, title in (("source", "Origen"), ("destination", "Destino")):
+        for key, title in (("source", tr("Origen")), ("destination", tr("Destino"))):
             block = QVBoxLayout()
             if op == "linked_read":
-                title = "Chat que recibe" if key == "source" else "Proyecto consultado"
+                title = tr("Chat que recibe") if key == "source" else tr("Proyecto consultado")
             label(title, target=block)
             if op == "choose_note" and key == "destination":
                 self.choice = QComboBox()
-                self.choice.setAccessibleName("Proyecto de destino")
-                self.choice.addItem("Elige un proyecto…", None)
+                self.choice.setAccessibleName(tr("Proyecto de destino"))
+                self.choice.addItem(tr("Elige un proyecto…"), None)
                 for project in view["choices"]:
                     self.choice.addItem(project, project)
                 block.addWidget(self.choice)
@@ -77,36 +81,38 @@ class ApprovalDialog(QDialog):
             if key == "source":
                 label("→", "brand", cols)
         layout.addWidget(route)
-        label(f"Cliente · {view['client']}    /    Sesión de origen · {view['session']}")
+        label(tr('Cliente · {}    /    Sesión de origen · {}').format(view['client'], view['session']))
         if op == "linked_read":
-            label("Consulta exacta", "section")
+            label(tr("Consulta exacta"), "section")
         elif op in ("note", "update", "choose_note"):
             label(view["title"], "section")
             if op == "update":
-                label(f"ID · {view['memory_id']}    /    Revisión · {view['revision']}")
+                label(tr('ID · {}    /    Revisión · {}').format(view['memory_id'], view['revision']))
         else:
             label(view["folder"] + "/" + view["filename"], "section")
         if "before" in view:
-            label("Contenido que recibirá wc por entrada estándar" if op == "count_lines" else "Antes")
+            label(tr("Contenido que recibirá wc por entrada estándar") if op == "count_lines" else tr("Antes"))
             field("before", view["before"])
         if op == "linked_read":
             field("query", view["text"])
-            label("Se enviarán al chat de origen hasta 3 extractos con un presupuesto "
-                  "de 2048 bytes. Pueden permanecer en su historial.")
+            label(tr("Se enviarán al chat de origen hasta 3 extractos con un presupuesto "
+                  "de 2048 bytes. Pueden permanecer en su historial."))
         elif op == "count_lines":
-            label("/usr/bin/wc -l    ·    Solo se devolverá el número de saltos de línea.", "section")
+            label(tr("/usr/bin/wc -l    ·    Solo se devolverá el número de saltos de línea."), "section")
         else:
-            label("Texto de la nota" if op in ("note", "choose_note") else "Después")
+            label(tr("Texto de la nota") if op in ("note", "choose_note") else tr("Después"))
             field("after", view["text"])
         self.countdown = label("")
         buttons = QHBoxLayout()
-        self.cancel = QPushButton("Cancelar")
+        self.cancel = QPushButton(tr("Cancelar"))
         self.cancel.setObjectName("cancelReview")
         self.cancel.setDefault(True)
+        self.cancel.setAccessibleDescription(tr("Cerrar sin aprobar"))
         self.cancel.clicked.connect(self.reject)
-        self.allow = QPushButton("Autorizar una vez")
+        self.allow = QPushButton(tr("Autorizar una vez"))
         self.allow.setObjectName("approveRequest")
         self.allow.setAutoDefault(False)
+        self.allow.setAccessibleDescription(tr("Revisar el proyecto y autorizar solo esta acción."))
         if op == "choose_note":
             self.allow.setEnabled(False)
             self.choice.currentIndexChanged.connect(
@@ -128,7 +134,7 @@ class ApprovalDialog(QDialog):
             self.allow.setEnabled(False)
             self.reject()
             return False
-        self.countdown.setText(f"Solo para esta acción. Se cancelará en {left} s.")
+        self.countdown.setText(tr('Solo para esta acción. Se cancelará en {} s.').format(left))
         return True
 
     def _approve(self):

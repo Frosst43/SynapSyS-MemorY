@@ -15,7 +15,7 @@ El modelo y el cliente deben admitir y utilizar las herramientas MCP. La consult
 
 ## English quick start
 
-Enable two test profiles in **Conexiones** and restart those clients if needed. Ask one assistant to save a shared handoff with the current decision, work completed and next step. In a new chat in the other assistant, say “continue”. If necessary, explicitly request memory_resume. The latest shared handoff is visible to every enabled profile. Keep private projects separate using **Por proyecto**. Manual saving is explicit, automatic retrieval depends on tool support and model behavior. Closing a chat does not save a transcript.
+Enable two test profiles in **Connections** and restart those clients if needed. Ask one assistant to save a shared handoff with the current decision, work completed and next step. In a new chat in the other assistant, say “continue”. If necessary, explicitly request memory_resume. The latest shared handoff is visible to every enabled profile. Keep private projects separate using **By project**. Manual saving is explicit, automatic retrieval depends on tool support and model behavior. Closing a chat does not save a transcript.
 
 ## Autoguardado y ventana cerrada
 
@@ -25,7 +25,7 @@ Al terminar una tarea o despedirte, el cliente puede guardar la decisión, el tr
 
 Con el servicio de escritorio del propietario actualizado y en ejecución, puedes cerrar la ventana de administración. El servicio verifica cada minuto las conexiones generales autorizadas y renueva las próximas a vencer. Al reiniciarse recupera las conexiones vigentes. Los perfiles de proyecto no se renuevan por este mecanismo. Si el perfil cambia o revocas el acceso, revisa Conexiones. El arranque al iniciar sesión requiere tener habilitado el servicio local. Reinicia el servicio después de actualizarlo cuando no haya operaciones activas.
 
-**English.** Opt in to Autoguardado for each trusted profile. Reopen the client after changing the setting. The assistant can save a shared handoff when you finish a task or say goodbye. Tool use depends on the client and model. Abrupt exits may lose the last turn. The running desktop broker renews general connections with the panel closed.
+**English.** Opt in to Autosave for each trusted profile. Reopen the client after changing the setting. The assistant can save a shared handoff when you finish a task or say goodbye. Tool use depends on the client and model. Abrupt exits may lose the last turn. The running desktop broker renews general connections with the panel closed.
 
 ## Copias y restauración
 
@@ -41,11 +41,11 @@ Se conservan por separado las últimas 7 copias diarias, 5 manuales, 3 de instal
 
 La restauración requiere el servicio actualizado y una base legible o ausente. Si la base actual está dañada, conserva todos sus archivos y las copias por separado antes de intentar repararla. El panel solo utiliza el formato de copias que genera esta función. Una copia completa de la CLI tiene otro formato.
 
-**English.** In **Copias**, opt into daily local backups or choose **Crear copia**. The desktop service runs the schedule even when the window is closed. Select a snapshot, choose **Verificar**, then **Restaurar…** to review and confirm replacement of all projects. The previous state is saved first. Snapshots are unencrypted and may retain deleted memories. The last 7 daily, 5 manual, 3 installation and 3 pre-restore snapshots are kept separately.
+**English.** In **Backups**, opt into daily local backups or choose **Create backup**. The desktop service runs the schedule even when the window is closed. Select a snapshot, choose **Verify**, then **Restore…** to review and confirm replacement of all projects. The previous state is saved first. Snapshots are unencrypted and may retain deleted memories. The last 7 daily, 5 manual, 3 installation and 3 pre-restore snapshots are kept separately.
 
 ## Instalar, actualizar y desinstalar en Linux
 
-Esta revisión Debian es **1.0.0~rc15-4**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
+Esta revisión Debian es **1.0.0~rc15-5**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
 
 ### Actualizar
 
@@ -61,7 +61,7 @@ Si vienes de RC14 o de una revisión que aún no tiene esta pestaña, abre el .d
 
 El proceso guiado conserva la unidad de usuario desactivada, la clave en `~/.config/synapsys-memory/` y la base y copias en `~/.local/state/synapsys-memory/`. No borra datos privados. Eliminar directamente el paquete por otros medios no ejecuta la preparación del panel. Una instalación personalizada o una unidad modificada requiere su propio procedimiento de mantenimiento. Si el sistema rechaza la retirada, comprueba el estado antes de repetir. La pestaña de instalación solo se ofrece en el panel Debian de la cuenta local con las rutas predeterminadas.
 
-**English.** Install the official .deb with your desktop package manager. In **Instalación**, select a newer package to save a verified copy before opening the installer. Reopen the panel after the update and restart the service if prompted. Disconnect clients before guided removal. The system removes the program for all users. Private memory, keys and snapshots stay in each home directory. Install again and choose **Reactivar Memory** to resume.
+**English.** Install the official .deb with your desktop package manager. In **Installation**, select a newer package to save a verified copy before opening the installer. Reopen the panel after the update and restart the service if prompted. Disconnect clients before guided removal. The system removes the program for all users. Private memory, keys and snapshots stay in each home directory. Install again and choose **Reactivate Memory** to resume.
 
 ## El proyecto de cada conversación
 
@@ -88,7 +88,7 @@ Para guardar dos alternativas del mismo asunto, usa el mismo título y tipo en e
 
 ### Reviewing conflicting memories
 
-Use the same title for decisions or preferences about the same topic in the same project and space. Conflicting entries stay out of retrieval until the owner selects one under **Vigencia → Usar esta versión…**. Matching ignores case and whitespace differences in titles. Free text is not interpreted. Retiring a memory keeps it available for owner review. Deleting the latest handoff does not bring back an earlier one.
+Use the same title for decisions or preferences about the same topic in the same project and space. Conflicting entries stay out of retrieval until the owner selects one under **Validity → Use this version…**. Matching ignores case and whitespace differences in titles. Free text is not interpreted. Retiring a memory keeps it available for owner review. Deleting the latest handoff does not bring back an earlier one.
 
 ## Diagnóstico automático
 
@@ -103,4 +103,18 @@ El diagnóstico cubre los conectores de escritorio configurados por Memory. Las 
 
 ### Connection diagnostics
 
-Open **Conexiones → Diagnóstico**. Profile detection, a valid local session and an actual tool request are separate checks. The panel refreshes every five seconds while visible. Ask the assistant to use `memory_recent` and check the timestamp. Only the latest tool name, outcome and time reported by each authenticated desktop session are kept in memory. Repair removes a verified inactive shared entry after confirmation and leaves access revoked.
+Open **Connections → Diagnostics**. Profile detection, a valid local session and an actual tool request are separate checks. The panel refreshes every five seconds while visible. Ask the assistant to use `memory_recent` and check the timestamp. Only the latest tool name, outcome and time reported by each authenticated desktop session are kept in memory. Repair removes a verified inactive shared entry after confirmation and leaves access revoked.
+
+## Idiomas y accesibilidad
+
+En la configuración inicial o en el panel, pulsa **Idioma / Language** o **Ctrl+L**. Elige español, inglés o el idioma del sistema y pulsa **Aplicar**. La interfaz se actualiza sin reiniciar el servicio. Guarda antes los cambios que estés preparando en un formulario. La selección se guarda en `synapsys-memory-ui.ini` dentro del directorio de configuración del usuario. En modo automático, los entornos en español usan español y el resto usan inglés, salvo el entorno neutro C, que mantiene el español.
+
+**Ctrl+F** abre la búsqueda de recuerdos. **F5** actualiza el panel. Usa **Tab** y **Mayús+Tab** para moverte entre controles, también en los campos de solo lectura. El foco es visible en el tema oscuro. El estado de la conexión se presenta en texto y se anuncia a las ayudas técnicas compatibles al cambiar. Las peticiones de otros proyectos abren con **Cancelar** seleccionado. **Escape** cierra sin aprobar. En una elección de destino tienes que seleccionar un proyecto antes de autorizar.
+
+El idioma afecta a la interfaz. No se traducen los recuerdos, los proyectos, las consultas, el texto propuesto, las rutas ni los identificadores. Los diálogos nativos y mensajes del sistema pueden usar el idioma del escritorio. El cambio no afecta al idioma del modelo, del chat ni a las instrucciones de los conectores.
+
+## Language and accessibility
+
+Choose **Idioma / Language** or press **Ctrl+L** during setup or in the panel. Select English, Spanish or the system language and click **Apply**. The interface refreshes without restarting the memory service. Save any unfinished forms first. Your selection is stored separately from your memories and access settings.
+
+Use **Ctrl+F** for memory search and **F5** to refresh the panel. **Tab** and **Shift+Tab** move between controls, including read-only fields. Cross-project requests start with **Cancel** selected. Press **Escape** to dismiss them. Explicitly choose a destination when asked. Memory never translates the content you are asked to approve. Native dialogs and operating system messages may follow your desktop language.

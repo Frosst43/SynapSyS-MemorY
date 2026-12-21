@@ -1,5 +1,6 @@
 """First-run desktop setup for the per-user Linux service."""
 
+from .ui_language import tr, choose, language_button, service_error
 import os
 import sqlite3
 import subprocess
@@ -30,38 +31,38 @@ def _systemctl(action):
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
     if result.returncode:
         details = (result.stderr or result.stdout).strip()
-        raise RuntimeError("No se pudo configurar el servicio de usuario.\n" + details[:2000])
+        raise RuntimeError(tr("No se pudo configurar el servicio de usuario.\n") + details[:2000])
 
 
 def configure_service(mode, auto_start, progress, *, resume=False):
     if os.geteuid() == 0:
-        raise ValueError("Abre Memory desde tu sesión de escritorio para configurarlo.")
-    progress("Preparando la clave privada y el servicio de Memory…")
+        raise ValueError(tr("Abre Memory desde tu sesión de escritorio para configurarlo."))
+    progress(tr("Preparando la clave privada y el servicio de Memory…"))
     client = PanelClient.default()
     if resume:
         from .maintenance import reactivation, _marker, _protect
         if not reactivation(client) or not client.admin_key_file.is_file():
-            raise ValueError("Revisa la configuración anterior antes de reactivar Memory.")
-        progress("Comprobando los recuerdos conservados…")
+            raise ValueError(tr("Revisa la configuración anterior antes de reactivar Memory."))
+        progress(tr("Comprobando los recuerdos conservados…"))
         _protect(client)
     prepare(mode)
     if not client.db_path.exists():
         with MemoryStore(client.db_path):
             pass
-    progress("Activando Memory…")
+    progress(tr("Activando Memory…"))
     _systemctl("daemon-reload")
     _systemctl("start")
-    progress("Comprobando la conexión con Memory…")
+    progress(tr("Comprobando la conexión con Memory…"))
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if client._try_online():
-            progress("Guardando la configuración del servicio…")
+            progress(tr("Guardando la configuración del servicio…"))
             _systemctl("enable" if auto_start else "disable")
             if resume:
                 _marker(client).unlink(missing_ok=True)
             return
         time.sleep(0.1)
-    raise RuntimeError("Memory todavía no responde. Pulsa Reintentar para comprobar el arranque.")
+    raise RuntimeError(tr("Memory todavía no responde. Pulsa Reintentar para comprobar el arranque."))
 
 
 class SetupWorker(QObject):
@@ -82,7 +83,7 @@ class SetupWorker(QObject):
             else:
                 configure_service(self.mode, self.auto_start, self.progress.emit)
         except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
-            self.done.emit(str(exc))
+            self.done.emit(service_error(exc))
         else:
             self.done.emit("")
 
@@ -90,48 +91,62 @@ class SetupWorker(QObject):
 class SetupDialog(QDialog):
     def __init__(self, parent=None, *, resume=None):
         super().__init__(parent)
-        self.setWindowTitle("Preparar SynapSyS-MemorY")
+        self.setWindowTitle(tr("Preparar SynapSyS-MemorY"))
         self.setMinimumWidth(480)
+        self.reopen_language = None
         self._thread = None
         self._error = ""
         layout = QVBoxLayout(self)
         description = QLabel(
-            "Activa el servicio de Memory para guardar y consultar recuerdos desde el panel. "
-            "Cada usuario del ordenador conserva su propia base de datos."
+            tr("Activa el servicio de Memory para guardar y consultar recuerdos desde el panel. "
+            "Cada usuario del ordenador conserva su propia base de datos.")
         )
         description.setWordWrap(True)
         layout.addWidget(description)
-        self.approvals = QCheckBox("Permitir consultas a otros proyectos con mi aprobación")
+        self.approvals = QCheckBox(tr("Permitir consultas a otros proyectos con mi aprobación"))
         self.approvals.setChecked(True)
-        self.approvals.setToolTip("Cada búsqueda entre proyectos requiere una aprobación individual en el panel.")
+        self.approvals.setToolTip(tr("Cada búsqueda entre proyectos requiere una aprobación individual en el panel."))
         layout.addWidget(self.approvals)
-        self.auto_start = QCheckBox("Iniciar Memory al entrar en mi sesión")
+        self.auto_start = QCheckBox(tr("Iniciar Memory al entrar en mi sesión"))
         self.auto_start.setChecked(True)
         layout.addWidget(self.auto_start)
-        self.status = QLabel("Memory seguirá funcionando cuando cierres el panel.")
+        self.status = QLabel(tr("Memory seguirá funcionando cuando cierres el panel."))
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        self.language = language_button(self, self._language)
+        layout.addWidget(self.language)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        self.activate = self.buttons.addButton("Activar Memory", QDialogButtonBox.ButtonRole.AcceptRole)
+        cancel = self.buttons.button(QDialogButtonBox.StandardButton.Cancel)
+        cancel.setText(tr("Cancelar"))
+        cancel.setDefault(True)
+        self.activate = self.buttons.addButton(tr("Activar Memory"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.activate.setAutoDefault(False)
         if resume:
-            self.setWindowTitle("Reactivar SynapSyS-MemorY")
-            description.setText("Se han conservado tus recuerdos y copias. Reactiva el servicio de "
-                                "este usuario con la configuración anterior.")
+            self.setWindowTitle(tr("Reactivar SynapSyS-MemorY"))
+            description.setText(tr("Se han conservado tus recuerdos y copias. Reactiva el servicio de "
+                                "este usuario con la configuración anterior."))
             self.approvals.setChecked(resume[0] == "owner-approved")
             self.approvals.setEnabled(False)
             self.auto_start.setChecked(resume[1])
-            self.activate.setText("Reactivar Memory")
+            self.activate.setText(tr("Reactivar Memory"))
         self._resume = resume
         self.activate.clicked.connect(self._start)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
+
+    def _language(self):
+        if self._thread is None:
+            self.reopen_language = choose(self)
+            if self.reopen_language:
+                self.reject()
 
     @Slot()
     def _start(self):
         if self._thread is not None:
             return
         self._error = ""
+        self.language.setEnabled(False)
         self.buttons.setEnabled(False)
         self.approvals.setEnabled(False)
         self.auto_start.setEnabled(False)
@@ -160,7 +175,8 @@ class SetupDialog(QDialog):
             self.accept()
             return
         self.status.setText(self._error)
-        self.activate.setText("Reintentar")
+        self.activate.setText(tr("Reintentar"))
+        self.language.setEnabled(True)
         self.buttons.setEnabled(True)
         self.approvals.setEnabled(not self._resume)
         self.auto_start.setEnabled(True)

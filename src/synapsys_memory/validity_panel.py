@@ -1,4 +1,5 @@
 """Private history and conflict resolution for the authenticated desktop owner."""
+from .ui_language import tr
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import QHBoxLayout, QListWidgetItem, QVBoxLayout, QWidget
 
@@ -28,28 +29,28 @@ class ValidityPanel(QWidget):
         layout.setContentsMargins(17, 14, 17, 14)
         layout.setSpacing(10)
         top = QHBoxLayout()
-        top.addWidget(_label("Versiones fuera de las consultas de la IA"))
+        top.addWidget(_label(tr("Versiones fuera de las consultas de la IA")))
         top.addStretch()
-        self.reload = _button("Actualizar", "refreshValidity", self.refresh)
+        self.reload = _button(tr("Actualizar"), "refreshValidity", self.refresh)
         top.addWidget(self.reload)
         layout.addLayout(top)
-        help_text = _label("Si dos decisiones o preferencias del mismo proyecto comparten título y difieren, "
-                           "ambas quedan en revisión. Elige la que debe utilizar el asistente.", "hint")
+        help_text = _label(tr("Si dos decisiones o preferencias del mismo proyecto comparten título y difieren, "
+                           "ambas quedan en revisión. Elige la que debe utilizar el asistente."), "hint")
         help_text.setWordWrap(True)
         layout.addWidget(help_text)
         self.listing, self.viewer = panel._split(layout, "versionList", "versionText",
-                                                "Selecciona un recuerdo para revisar su contenido.")
+                                                tr("Selecciona un recuerdo para revisar su contenido."))
         self.listing.currentItemChanged.connect(self.selected)
-        self.listing.setAccessibleName("Recuerdos sin vigencia")
-        self.viewer.setAccessibleName("Detalle de la versión seleccionada")
+        self.listing.setAccessibleName(tr("Recuerdos sin vigencia"))
+        self.viewer.setAccessibleName(tr("Detalle de la versión seleccionada"))
         self.notice = _label("", "hint")
         self.notice.setWordWrap(True)
         layout.addWidget(self.notice)
         row = QHBoxLayout()
-        self.prev = _button("Anterior", "versionsPrevious", lambda: self.page(-30))
-        self.next = _button("Siguiente", "versionsNext", lambda: self.page(30))
-        self.delete = _button("Borrar…", "deleteVersion", lambda: self.decide(False))
-        self.resolve = _button("Usar esta versión…", "chooseVersion", lambda: self.decide(True))
+        self.prev = _button(tr("Anterior"), "versionsPrevious", lambda: self.page(-30))
+        self.next = _button(tr("Siguiente"), "versionsNext", lambda: self.page(30))
+        self.delete = _button(tr("Borrar…"), "deleteVersion", lambda: self.decide(False))
+        self.resolve = _button(tr("Usar esta versión…"), "chooseVersion", lambda: self.decide(True))
         for button in (self.prev, self.next, None, self.delete, self.resolve):
             if button is None:
                 row.addStretch()
@@ -82,7 +83,7 @@ class ValidityPanel(QWidget):
         self.online = online
         if not online:
             self._clear()
-            self.notice.setText("Conecta el servicio de Memory para revisar las versiones.")
+            self.notice.setText(tr("Conecta el servicio de Memory para revisar las versiones."))
         elif changed and self.panel.tabs.currentWidget() is self:
             self.refresh()
         self.controls()
@@ -117,14 +118,13 @@ class ValidityPanel(QWidget):
             return
         args = _key(row)
         if resolve:
-            title, action = "Resolver conflicto", "Usar esta versión"
-            text = (f"Esta versión volverá a las consultas de la IA. Las otras alternativas "
-                    f"de este asunto quedarán retiradas ({detail['others']}).")
+            title, action = tr("Resolver conflicto"), tr("Usar esta versión")
+            text = (tr('Esta versión volverá a las consultas de la IA. Las otras alternativas de este asunto quedarán retiradas ({}).').format(detail['others']))
             args["stamp"] = detail["stamp"]
         else:
-            title, action = "Borrar del historial", "Borrar"
-            text = "Se borrará esta versión. Las copias existentes podrían conservarla."
-        summary = f"{_place(row)}\n{_text(row['title'])} · Revisión {row['revision']}\n\n"
+            title, action = tr("Borrar del historial"), tr("Borrar")
+            text = tr("Se borrará esta versión. Las copias existentes podrían conservarla.")
+        summary = tr('{}\n{} · Revisión {}\n\n').format(_place(row), _text(row['title']), row['revision'])
         summary += _text(detail["body"][:320], multiline=True) + ("…" if len(detail["body"])>320 else "")
         if (self.panel._confirm(title, summary + "\n\n" + text, action)
                 and self.record is row and self.detail is detail):
@@ -137,15 +137,15 @@ class ValidityPanel(QWidget):
             self.panel._busy = False
             self.panel._controls()
             self.panel._refresh()
-            self.panel.notice.setText("No se pudo retirar. Revisa la versión." if error else
-                                      "Recuerdo retirado. Puedes consultarlo en Vigencia.")
+            self.panel.notice.setText(tr("No se pudo retirar. Revisa la versión.") if error else
+                                      tr("Recuerdo retirado. Puedes consultarlo en Vigencia."))
             return
         if not self.online:
             return
         if error:
             self.detail = None
             self.viewer.clear()
-            self.notice.setText("Las versiones han cambiado o el servicio no está disponible. Pulsa Actualizar.")
+            self.notice.setText(tr("Las versiones han cambiado o el servicio no está disponible. Pulsa Actualizar."))
             self.controls()
             return
         if command == "list":
@@ -154,11 +154,11 @@ class ValidityPanel(QWidget):
                 self.page(-30)
                 return
             for row in value["rows"]:
-                item = QListWidgetItem(STATES[row["status"]] + "   ·   " + _place(row) +
+                item = QListWidgetItem(tr(STATES[row["status"]]) + "   ·   " + _place(row) +
                                        "\n" + _text(row["title"]), self.listing)
                 item.setData(Qt.ItemDataRole.UserRole, row)
-            self.notice.setText("Selecciona una versión para ver los detalles." if value["rows"] else
-                                "No hay conflictos ni versiones retiradas o caducadas.")
+            self.notice.setText(tr("Selecciona una versión para ver los detalles.") if value["rows"] else
+                                tr("No hay conflictos ni versiones retiradas o caducadas."))
             self.controls()
             self.listing.setCurrentRow(0)
         elif command == "detail":
@@ -166,17 +166,17 @@ class ValidityPanel(QWidget):
                 return
             row = self.record
             self.detail = value
-            lines = [STATES[value["status"]] + "   ·   " + _place(row),
-                     KINDS.get(row["kind"], row["kind"]) + "   ·   " + _text(row["title"]),
-                     f"Revisión {row['revision']}   ·   " + _date(row["updated_ms"], milliseconds=True),
-                     "Origen · " + _text(value["source"]), "", _text(value["body"], multiline=True)]
+            lines = [tr(STATES[value["status"]]) + "   ·   " + _place(row),
+                     tr(KINDS.get(row["kind"], row["kind"])) + "   ·   " + _text(row["title"]),
+                     tr('Revisión {}   ·   ').format(row['revision']) + _date(row["updated_ms"], milliseconds=True),
+                     tr("Origen · ") + _text(value["source"]), "", _text(value["body"], multiline=True)]
             if value.get("alternatives"):
-                lines.extend(["", "Otras alternativas · vista previa", *[
+                lines.extend(["", tr("Otras alternativas · vista previa"), *[
                     "• " + _text(s, multiline=True) for s in value["alternatives"]]])
             self.viewer.setPlainText("\n".join(lines))
-            self.notice.setText("Solo la versión elegida volverá a las consultas de este proyecto."
+            self.notice.setText(tr("Solo la versión elegida volverá a las consultas de este proyecto.")
                 if value["status"]=="conflict" else
-                "Esta versión queda fuera de las búsquedas y del contexto de los asistentes.")
+                tr("Esta versión queda fuera de las búsquedas y del contexto de los asistentes."))
             self.controls()
         else:
             self.panel._refresh()

@@ -15,7 +15,7 @@ from .install_user_service import _UNIT, _unit_contents, _publish
 from .secureio import canonical_path, read_private
 from .store import SCHEMA_VERSION
 
-BUILD = __version__ + "-4"
+BUILD = __version__ + "-5"
 DEB_VERSION = BUILD.replace("rc", "~rc")
 PACKAGE = "synapsys-memory"
 

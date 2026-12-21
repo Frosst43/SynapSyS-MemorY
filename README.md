@@ -12,6 +12,8 @@ SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recu
 
 **[Diagnóstico](docs/NOTAS_RC15.md#diagnóstico-automático).** Comprueba si Memory detectó el perfil, si la sesión sigue siendo válida y qué herramienta utilizó el cliente por última vez.
 
+**[Idioma y accesibilidad · Language and accessibility](docs/NOTAS_RC15.md#idiomas-y-accesibilidad).** Pulsa **Ctrl+L** para elegir español o inglés. [English keyboard guide](docs/NOTAS_RC15.md#language-and-accessibility).
+
 **Copias locales.** En el panel puedes activar una copia diaria, crear otra manual y restaurar todos los proyectos con confirmación y copia previa. [Privacidad, límites y restauración](docs/NOTAS_RC15.md#copias-y-restauración).
 
 **Opciones avanzadas.** Abre **Por proyecto** en el panel para vincular uno o dos perfiles sin usar la terminal. Dos perfiles enlazados pueden solicitar acciones con autorización individual. Pueden proponer notas, correcciones, ediciones de texto y recuentos de líneas en el otro proyecto. [Proyecto de cada conversación y elección del destino](docs/NOTAS_RC15.md#el-proyecto-de-cada-conversación).
