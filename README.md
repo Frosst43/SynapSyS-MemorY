@@ -2,13 +2,13 @@
 
 SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recuperarlos por ID o buscar palabras en el título, el texto y las etiquetas. Cada recuerdo pertenece a un espacio y un proyecto. El motor funciona sin modelos de IA, servicios externos ni GPU.
 
-[English quickstart](https://frosst43.github.io/SynapSyS-MemorY/#start) · [Demo en español](https://frosst43.github.io/SynapSyS-MemorY/es/#demo)
+**1.0.0rc11 · Candidata local para pruebas.** [Conectar Harness, Hermes u OpenCode](docs/NOTAS_RC11.md) · [English quick start](docs/NOTAS_RC11.md#english-quick-start) · [Seguridad](SECURITY.md)
 
-**El panel de Linux se abre en modo oscuro por defecto**, desde el asistente inicial hasta las confirmaciones. Si ya estaba abierto, reinicia el panel después de actualizar.
+La conexión portátil de Linux funciona con interfaces MCP por stdio. Elige el formato del cliente o aporta un ejemplo de su estructura. Memory conserva tu modelo y tu configuración. Si el cliente carece de herramientas, puedes revisar el contexto a mano con `synapsys-memory-connect context`. La recuperación automática al iniciar una conversación depende del cliente.
 
-**1.0.0rc10 · Versión preliminar para pruebas.** Empieza con un proyecto ficticio y una base separada. Si ya usas Memory, haz una copia antes de actualizar. Instalar el paquete no activa los conectores ni sustituye tu memoria habitual.
+**Usa un perfil de prueba por proyecto.** Una entrada MCP estática ofrece el mismo proyecto a todos los chats del perfil. Para trabajar con varios proyectos en una instancia, conserva la integración gestionada por conversación cuando esté disponible. La instalación no activa conectores ni sustituye tu memoria habitual. Prueba primero con datos ficticios. El panel de Linux mantiene el tema oscuro por defecto.
 
-[Descargas y sumas SHA-256](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc10) · [Qué probar y límites de cada cliente](docs/NOTAS_RC10.md) · [Comunicar un fallo](https://github.com/Frosst43/SynapSyS-MemorY/issues/new) · [Seguridad](SECURITY.md)
+**English** · Connect a trusted Linux client over MCP stdio without selecting a model or provider. Use one profile per project. Manual context export works without MCP. Automatic recall depends on the client and its settings.
 
 | Quiero… | Plataforma | Por dónde empezar |
 | --- | --- | --- |
@@ -17,15 +17,15 @@ SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recu
 | Usar recuerdos de proyecto desde DeepSeek Harness | Linux | [Conectar Harness](docs/HARNESS.md#instalar-la-versión-para-harness) |
 | Dar a un asistente acceso a un proyecto | Linux | [Servicio local y conexiones de agentes](#servicio-local-y-conexiones-de-agentes) |
 
-La candidata incluye el conector de **DeepSeek Harness** para Linux. Puedes abrir un chat general, vincularlo más tarde o retomar un proyecto en otra conversación con «¿por dónde lo dejamos?». El conector distribuye sus instrucciones y respeta los permisos del proyecto y del modo elegido. [Instalar y usar Memory con Harness](docs/HARNESS.md#instalar-la-versión-para-harness)
+La integración gestionada de **DeepSeek Harness** está disponible para Linux. Puedes abrir un chat general, vincularlo más tarde o retomar un proyecto en otra conversación con «¿por dónde lo dejamos?». El conector distribuye sus instrucciones y respeta los permisos del proyecto y del modo elegido. [Instalar y usar Memory con Harness](docs/HARNESS.md#instalar-la-versión-para-harness)
 
 ## Instalador gráfico
 
-En Ubuntu/Kubuntu 26.04 y Debian 13, descarga el instalador y ábrelo con doble clic.
+En Ubuntu/Kubuntu 26.04 y Debian 13, localiza el instalador en la carpeta de distribución y ábrelo con doble clic.
 El gestor de aplicaciones del sistema instalará Memory y las bibliotecas de su panel.
 Necesitas conexión a Internet para descargar las dependencias que falten.
 
-[Descargar el instalador de Memory 1.0.0rc10 (.deb)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc10/synapsys-memory_1.0.0rc10_all.deb)
+Archivo local del panel · `synapsys-memory_1.0.0rc11_all.deb`. Para MCP, añade la dependencia [indicada en la guía](docs/NOTAS_RC11.md).
 
 1. Pulsa **Instalar** en Discover o en el gestor de aplicaciones y confirma la contraseña que pida el sistema.
 2. Busca **SynapSyS-MemorY — Administración** en el menú de aplicaciones y ábrelo.
@@ -39,19 +39,20 @@ Linux o para usar la CLI en Windows, puedes instalar el paquete de Python que ap
 
 ## Paquete de Python
 
-[Descargar el paquete de instalación 1.0.0rc10 (.whl)](https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc10/synapsys_memory-1.0.0rc10-py3-none-any.whl) · [Ver la publicación en GitHub](https://github.com/Frosst43/SynapSyS-MemorY/releases/tag/v1.0.0rc10)
+Archivo local de Python · `synapsys_memory-1.0.0rc11-py3-none-any.whl`.
 
-Elige tu plataforma a continuación. Los comandos descargan el mismo paquete e instalan el programa en un entorno virtual privado. Si prefieres instalar desde el código, tienes también el ZIP y los comandos de Git al final de esta guía.
+Ejecuta los ejemplos desde la carpeta que contiene la rueda. Verifica antes los paquetes con `sha256sum -c SHA256SUMS` en Linux.
 
 ## Linux
 
 Necesitas Python 3.11 o posterior con el módulo `venv` y una compilación de SQLite con FTS5, que Python usa para las búsquedas. En Debian o Ubuntu, el paquete `python3-venv` proporciona el entorno virtual del Python de la distribución. El motor y la CLI usan la biblioteca estándar.
 
 ```bash
+rueda="$PWD/synapsys_memory-1.0.0rc11-py3-none-any.whl"
 (umask 077 && mkdir -p "$HOME/.local/opt/synapsys-memory")
 cd "$HOME/.local/opt/synapsys-memory"
 python3 -m venv .venv
-.venv/bin/python -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc10/synapsys_memory-1.0.0rc10-py3-none-any.whl'
+.venv/bin/python -m pip install "$rueda"
 ```
 
 Para guardar un recuerdo de ejemplo y recuperarlo en una segunda ejecución, usa el mismo espacio y proyecto en ambos comandos.
@@ -72,11 +73,12 @@ En Windows puedes usar el motor SQLite, la CLI y sus copias de seguridad. Las in
 Instala Python 3.11 o posterior con SQLite FTS5 y el lanzador `py`. Abre PowerShell y ejecuta estos comandos.
 
 ```powershell
+$rueda = (Resolve-Path './synapsys_memory-1.0.0rc11-py3-none-any.whl').Path
 $programa = Join-Path $env:LOCALAPPDATA 'Programs\SynapSyS-MemorY'
 $null = New-Item -ItemType Directory -Force -Path $programa
 Set-Location -LiteralPath $programa
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install 'https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc10/synapsys_memory-1.0.0rc10-py3-none-any.whl'
+.\.venv\Scripts\python.exe -m pip install "$rueda"
 ```
 
 Guarda la base de ejemplo en el perfil local, en una unidad NTFS con permisos privados heredables. Los comandos siguientes preparan la carpeta en el primer uso y dejan intactos los permisos de cualquier carpeta existente.
@@ -99,10 +101,10 @@ El resultado incluye el texto de la parcela y su identificador. En sesiones post
 
 El panel de Linux muestra los recuerdos administrados por el broker. Si acabas de probar la CLI, sus recuerdos de ejemplo están en una base independiente. Para empezar con una instalación nueva, configura primero el servicio de tu cuenta. [Configurar el broker para el panel](docs/INSTALAR_BROKER.md)
 
-Desde la carpeta del entorno virtual, instala el extra `panel` y abre la ventana. El extra incluye las bibliotecas Qt de PySide6.
+En la misma terminal del apartado Linux, instala el extra `panel` y abre la ventana. El extra incluye las bibliotecas Qt de PySide6.
 
 ```bash
-.venv/bin/python -m pip install 'synapsys-memory[panel] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc10/synapsys_memory-1.0.0rc10-py3-none-any.whl'
+.venv/bin/python -m pip install "${rueda}[panel]"
 .venv/bin/synapsys-memory-panel
 ```
 
@@ -128,22 +130,17 @@ El broker es el servicio Linux que conserva los recuerdos administrados en `~/.l
 - **Conectar un cliente MCP.** Instala el extra `mcp` con el comando de abajo. Entrega al cliente el socket de datos y su concesión de proyecto. Conserva la base, la política, la clave y el socket administrativo en la cuenta que gestiona el servicio. [Ejemplos de configuración de clientes](examples/README.md)
 - **Conversar con Hermes.** Una vez conectado el gateway, abre **Guía de Hermes…** en el panel de Memory para activar las instrucciones de gestión de proyectos en el perfil que elijas. En un chat general, el agente local utiliza las herramientas habilitadas en Hermes y respeta sus permisos y aprobaciones. Puedes retomar conversaciones anteriores desde Desktop o móvil. Al elegir un proyecto, su terminal, sus herramientas de archivos y su conexión con Memory se ejecutan dentro del sandbox de ese proyecto en Linux. [Configurar o actualizar la integración de Hermes](docs/HERMES_PROJECT_CHATS.md)
 
-Para instalar el adaptador MCP en el entorno Linux de esta guía, ejecuta el siguiente comando.
+Para instalar el adaptador MCP en la misma terminal del apartado Linux, ejecuta el siguiente comando.
 
 ```bash
-.venv/bin/python -m pip install 'synapsys-memory[mcp] @ https://github.com/Frosst43/SynapSyS-MemorY/releases/download/v1.0.0rc10/synapsys_memory-1.0.0rc10-py3-none-any.whl'
+.venv/bin/python -m pip install "${rueda}[mcp]"
 ```
 
 Las bases, los tokens y las copias de seguridad se guardan fuera del repositorio. La operación administrativa `backup` copia la base completa. Si conectas un asistente que usa un proveedor externo, ese asistente puede enviarle el contenido recuperado.
 
 ## Instalar desde el código
 
-Descarga y descomprime el código de la candidata, o clona esa revisión con Git. [Descargar el código fuente en ZIP](https://github.com/Frosst43/SynapSyS-MemorY/archive/refs/tags/v1.0.0rc10.zip)
-
-```sh
-git clone --branch v1.0.0rc10 --depth 1 https://github.com/Frosst43/SynapSyS-MemorY.git
-cd SynapSyS-MemorY
-```
+Descomprime `SynapSyS-MemorY-1.0.0rc11-source.zip`.
 
 Desde la carpeta que contiene `pyproject.toml`, instala el código local en un entorno virtual.
 

@@ -467,8 +467,8 @@ class PanelDenialsTests(unittest.TestCase):
 
 
 class VersionTests(unittest.TestCase):
-    def test_version_is_rc10(self):
-        self.assertEqual("1.0.0rc10", synapsys_memory.__version__)
+    def test_version_is_rc11(self):
+        self.assertEqual("1.0.0rc11", synapsys_memory.__version__)
 
 
 if __name__ == "__main__":

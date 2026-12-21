@@ -1,6 +1,8 @@
 # Arquitectura y contratos de SynapSyS-MemorY (v1)
 
-Contratos de la candidata `1.0.0rc10`. Para instalarla, consulta el
+[RC11 · Conexión portátil por MCP](NOTAS_RC11.md) usa una concesión privada por perfil de un solo proyecto. Las instrucciones y descargas de RC10 corresponden a la candidata anterior.
+
+Contratos de la candidata `1.0.0rc11`. Para instalarla, consulta el
 [README del repositorio](../README.md).
 
 ## Contrato de producto: MEMORIA SIN IA

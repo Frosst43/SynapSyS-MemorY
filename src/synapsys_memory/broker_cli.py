@@ -11,7 +11,7 @@ import threading
 
 from .broker import BrokerDaemon, admin_request
 from .cross_query import CrossQueryPolicy
-from .secureio import read_private
+from .secureio import _sqlite_directory, canonical_path, read_private
 
 _BASE = Path.home() / ".local" / "state" / "synapsys-memory"
 
@@ -100,6 +100,37 @@ def _cross_command(args, key: str) -> int:
     return 0
 
 
+def _grant_to_file(socket, key, destination, opts):
+    """Write a new owner-only credential without emitting it on stdout."""
+    if not destination.is_absolute() or opts.get("peer_uid") not in (None, os.geteuid()):
+        raise ValueError("El archivo requiere una ruta absoluta y el UID del propietario.")
+    path = canonical_path(destination)
+    _sqlite_directory(path.parent, create=False)
+    directory = path.parent.stat()
+    if directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
+        raise ValueError("Usa una carpeta privada del propietario (0700).")
+    # Keep the original descriptor throughout. Refuse existing files before granting.
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    info = os.fstat(fd)
+    issued = False
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as output:
+            result = admin_request(socket, key, "grant", **opts)
+            issued = True
+            output.write(result.pop("token") + "\n")
+            output.flush()
+            os.fsync(output.fileno())
+        return result
+    except BaseException:
+        try:
+            if issued:
+                admin_request(socket, key, "revoke", session=opts["session"])
+        finally:
+            if path.exists() and os.path.samestat(info, path.lstat()):
+                path.unlink()
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="synapsys-memory-broker")
     parser.add_argument("--socket", type=Path, default=_BASE / "data.sock")
@@ -119,6 +150,9 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_parser(cmd).add_argument("request_id")
     for cmd in ("grant", "switch", "revoke", "sessions", "denials"):
         subp = sub.add_parser(cmd)
+        if cmd == "grant":
+            subp.add_argument("--token-file", type=Path,
+                              help="Guarda el token en un archivo privado nuevo sin imprimirlo")
         if cmd in ("grant", "switch", "revoke"):
             subp.add_argument("--session", required=True)
         if cmd in ("grant", "switch"):
@@ -168,7 +202,10 @@ def main(argv: list[str] | None = None) -> int:
         for key_name in ("session", "client", "space", "project", "rights", "ttl_seconds", "peer_uid", "limit"):
             if hasattr(args, key_name):
                 opts[key_name] = getattr(args, key_name)
-        result = admin_request(args.admin_socket, key, args.command, **opts)
+        if args.command == "grant" and args.token_file is not None:
+            result = _grant_to_file(args.admin_socket, key, args.token_file, opts)
+        else:
+            result = admin_request(args.admin_socket, key, args.command, **opts)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except (ValueError, OSError, RuntimeError, PermissionError) as exc:

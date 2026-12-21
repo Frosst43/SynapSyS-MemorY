@@ -1,5 +1,7 @@
 # Documentación de SynapSyS-MemorY
 
+[RC11 · Conexión portátil por MCP](NOTAS_RC11.md) usa una concesión privada por perfil de un solo proyecto. Las instrucciones y descargas de RC10 corresponden a la candidata anterior.
+
 Para instalar la aplicación o abrir el panel de administración, empieza por la [guía de instalación del repositorio](../README.md).
 
 [Novedades, prueba aislada y límites de la RC10](NOTAS_RC10.md) · [Seguridad](../SECURITY.md)

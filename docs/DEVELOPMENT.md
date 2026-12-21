@@ -1,4 +1,4 @@
-# Desarrollo y validación de la candidata 1.0.0rc10
+# Desarrollo y validación de la candidata 1.0.0rc11
 
 La candidata incluye el motor SQLite y la CLI para Linux y Windows. El broker, el panel y las integraciones con agentes se validan en Linux. Para trabajar desde el código fuente necesitas Python 3.11 o posterior con SQLite FTS5.
 
@@ -55,5 +55,5 @@ de Python y Qt se resuelven desde los repositorios de la distribución.
 
 ```bash
 .venv/bin/python -m pip wheel --no-deps --wheel-dir dist .
-python3 scripts/build_deb.py dist/synapsys_memory-1.0.0rc10-py3-none-any.whl
+python3 scripts/build_deb.py dist/synapsys_memory-1.0.0rc11-py3-none-any.whl
 ```

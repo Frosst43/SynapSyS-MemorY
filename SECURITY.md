@@ -1,5 +1,7 @@
 # Seguridad de SynapSyS-MemorY
 
+[RC11 · Conexión portátil por MCP](docs/NOTAS_RC11.md) usa una concesión privada por perfil de un solo proyecto. Las instrucciones y descargas de RC10 corresponden a la candidata anterior. La revisión independiente para el uso diario de RC11 sigue pendiente.
+
 RC10 es una versión preliminar. Evalúala en un entorno separado con proyectos ficticios. La validación independiente para uso diario sigue pendiente.
 
 ## Comunicación privada
