@@ -1,0 +1,54 @@
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
+const steps=$$('.step'), shots=$$('.shot'), play=$('[data-play]'), zoom=$('dialog');
+let selected=0, timer;
+function show(i){
+  selected=i;
+  steps.forEach((s,j)=>{s.setAttribute('aria-pressed',String(i===j));shots[j].hidden=i!==j});
+  $('.count').textContent='0'+(i+1)+' / 03';
+  if(i===2) stop();
+}
+function stop(){
+  clearInterval(timer);timer=null;
+  play.classList.remove('playing');
+  play.querySelector('span').textContent=selected===2?play.dataset.again:play.dataset.start;
+}
+function start(){
+  if(selected===2) show(0);
+  clearInterval(timer);
+  play.classList.add('playing');
+  play.querySelector('span').textContent=play.dataset.pause;
+  timer=setInterval(()=>show(selected+1),4000);
+}
+show(0);
+steps.forEach((s,i)=>s.addEventListener('click',()=>{show(i);stop()}));
+play.addEventListener('click',()=>timer?stop():start());
+$('[data-watch]').addEventListener('click',()=>{show(0);start()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+function expand(e){
+  if(!zoom.showModal)return;
+  e.preventDefault();stop();
+  const picture=shots[selected].querySelector('img');
+  $('dialog img').src=picture.src;$('dialog img').alt=picture.alt;
+  zoom.showModal();
+}
+shots.forEach(s=>s.addEventListener('click',expand));
+$('[data-zoom]').addEventListener('click',expand);
+$('dialog button').addEventListener('click',()=>zoom.close());
+zoom.addEventListener('click',e=>{if(e.target===zoom)zoom.close()});
+const copy=$('[data-copy]'),label=copy.querySelector('span'),initial=label.textContent;
+let reset;
+copy.addEventListener('click',async()=>{
+  try{
+    await navigator.clipboard.writeText($('pre code').textContent+'\n');
+    label.textContent=copy.dataset.done;
+  }catch{
+    const range=document.createRange();range.selectNodeContents($('pre code'));
+    window.getSelection().removeAllRanges();window.getSelection().addRange(range);
+    label.textContent=copy.dataset.manual;
+  }
+  clearTimeout(reset);reset=setTimeout(()=>{label.textContent=initial},2500);
+});
+const other=$('[data-language]'), base=other.href;
+function language(){other.href=base+(['#demo','#start','#feedback'].includes(location.hash)?location.hash:'')}
+window.addEventListener('hashchange',language);language();
