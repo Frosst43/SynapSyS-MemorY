@@ -2,8 +2,34 @@
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
 const steps=$$('.step'), shots=$$('.shot'), play=$('[data-play]'), zoom=$('dialog');
 let selected=0, timer;
+const preview=$('.preview'), clients=$$('[data-client]');
+const first=shots[0], screenshot=first.querySelector('img');
+const prefix=first.getAttribute('href').replace(/7\.png$/,'');
+const spanish=document.documentElement.lang==='es';
+function switches(mask){
+  const names=[];
+  clients.forEach((b,j)=>{
+    const on=!!(mask & (1<<j));
+    b.setAttribute('aria-checked',String(on));
+    if(on) names.push(b.textContent);
+  });
+  return names;
+}
+function previewState(mask){
+  const names=switches(mask);
+  const url=prefix+mask+'.png';
+  first.setAttribute('href',url);
+  screenshot.src=url;
+  screenshot.alt=names.length ? (spanish?'Conexiones activas · ':'Connected assistants · ')+names.join(', ') : shots[2].querySelector('img').alt;
+}
+clients.forEach((b,j)=>b.addEventListener('click',()=>{
+  let mask=clients.reduce((value,btn,k)=>value | (btn.getAttribute('aria-checked')==='true'?1<<k:0),0);
+  show(0);stop();previewState(mask ^ (1<<j));
+}));
+preview.hidden=false;
 function show(i){
   selected=i;
+  if(i===2) switches(0); else previewState(7);
   steps.forEach((s,j)=>{s.setAttribute('aria-pressed',String(i===j));shots[j].hidden=i!==j});
   $('.count').textContent='0'+(i+1)+' / 03';
   if(i===2) stop();
@@ -15,6 +41,7 @@ function stop(){
 }
 function start(){
   if(selected===2) show(0);
+  previewState(7);
   clearInterval(timer);
   play.classList.add('playing');
   play.querySelector('span').textContent=play.dataset.pause;
