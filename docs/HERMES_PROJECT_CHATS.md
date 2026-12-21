@@ -1,6 +1,6 @@
 # Chats generales y de proyecto en Hermes
 
-La [guía de RC9](NOTAS_RC9.md) distingue la recuperación automática en sesiones gestionadas de la configuración habitual del cliente.
+La [guía de RC10](NOTAS_RC10.md) distingue la recuperación automática en sesiones gestionadas de la configuración habitual del cliente.
 
 Abre **Nuevo chat** sin seleccionar carpeta para conversar con el agente normal de Hermes. Se aplican las herramientas, permisos y aprobaciones del chat y de su perfil. Por ejemplo, si habilitaste la terminal y las herramientas de archivos, el modelo puede ejecutar comandos, leer y escribir en las rutas que permita el entorno de Hermes. Memory no crea una concesión de proyecto para este chat. El gateway comprueba el proveedor, el modelo y el endpoint local configurados antes de ejecutar el turno. Una conversación anterior sin proyecto conserva su historial y se puede retomar desde Desktop o móvil en el mismo perfil del gateway.
 

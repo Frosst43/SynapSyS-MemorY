@@ -2,7 +2,7 @@
 
 Para instalar la aplicación o abrir el panel de administración, empieza por la [guía de instalación del repositorio](../README.md).
 
-[Novedades, prueba aislada y límites de la RC9](NOTAS_RC9.md) · [Seguridad](../SECURITY.md)
+[Novedades, prueba aislada y límites de la RC10](NOTAS_RC10.md) · [Seguridad](../SECURITY.md)
 
 ## Uso y administración
 
