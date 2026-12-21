@@ -6,7 +6,7 @@ SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recu
 
 **Activa Memory en la pestaña Conexiones.** Cada interruptor permite consultar y añadir recuerdos en la memoria general compartida. Desactivarlo revoca el acceso sin borrar los recuerdos. No hace falta elegir proyecto.
 
-**Continuidad.** Pide guardar un relevo compartido con la decisión, el trabajo realizado y el siguiente paso. Abre un chat nuevo en otro asistente conectado y escribe «continúa». La recuperación depende del cliente y del modelo. El relevo general queda visible para todos los perfiles activados. [Límites y prueba](docs/NOTAS_RC15.md).
+**Continuidad.** Puedes activar el autoguardado por perfil y cerrar la ventana con el servicio en marcha. En modo manual pide guardar un relevo compartido con la decisión, el trabajo realizado y el siguiente paso. Abre un chat nuevo en otro asistente conectado y escribe «continúa». La recuperación depende del cliente y del modelo. El relevo general queda visible para todos los perfiles activados. [Límites y prueba](docs/NOTAS_RC15.md).
 
 **Opciones avanzadas.** Abre **Por proyecto** en el panel para vincular uno o dos perfiles sin usar la terminal. Dos perfiles enlazados pueden solicitar acciones con autorización individual. Pueden proponer notas, correcciones, ediciones de texto y recuentos de líneas en el otro proyecto. [Guía de instalación y prueba](docs/NOTAS_RC15.md).
 

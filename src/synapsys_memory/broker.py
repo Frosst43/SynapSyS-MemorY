@@ -559,6 +559,9 @@ class BrokerDaemon:
                 if previous is not None:
                     self._cross.invalidate(session)
                     self._tokens.pop(previous["token_hash"], None)
+                if session.startswith("desktop-"):
+                    from .general import mark_revoked
+                    mark_revoked(self.db, session)
                 return {"revoked": previous is not None}
             if action == "sessions":
                 return [{"session": s, "client": g["client"], "space": g["space"],

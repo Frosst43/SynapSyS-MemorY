@@ -76,9 +76,70 @@ def _records(root):
         yield dest, r, sid, path
 
 
+def _autosave(dest, layout):
+    try:
+        value = strict_json_loads(read_private(dest / "autosave.json", limit=1024, root_allowed=False))
+        return value == {"id": dest.name, "layout": layout, "mode": "shared-handoff-v1"}
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def autosave_allowed(binding):
+    """Check the current owner opt-in again, even for an already open client."""
+    dest = binding.token_file.parent
+    if (binding.token_file.name != "session-1.token" or
+            (binding.space, binding.project) != GENERAL or
+            not _autosave(dest, binding.client) or (dest / "revoked").exists()):
+        return False
+    try:
+        marker = strict_json_loads(read_private(dest / "enabled.json", limit=4096, root_allowed=False))
+        db = Path(marker["db"])
+        receipt = links._receipt(dest)
+        change, = receipt["changes"]
+        path = Path(change["path"])
+        return (dest.parent == db.parent / ("." + db.name + ".general-links")
+                and marker["socket"] == str(binding.socket)
+                and receipt["options"] == options({"layout": binding.client, "folder": str(path.parent)})
+                and digest(read(path)) == change["after"])
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+        return False
+
+
+def mark_revoked(db, sid):
+    """Persist an explicit admin revocation even if the service restarts before the next tick."""
+    root = db.parent / ("." + db.name + ".general-links")
+    if not root.exists():
+        return
+    _sqlite_directory(canonical_path(root), create=False)
+    for dest in root.iterdir():
+        if not re.fullmatch("[0-9a-f]{32}", dest.name) or not (dest / "enabled.json").exists():
+            continue
+        try:
+            receipt = links._receipt(dest)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+            continue
+        if receipt.get("sessions") == [sid]:
+            _replace(dest / "revoked", "1")
+            (dest / "autosave.json").unlink(missing_ok=True)
+            return
+
+
+def maintain_service(owner, stopping, interval=60):
+    """Run on the CLI service main thread, with no GUI, client discovery or model."""
+    import sys
+    while not stopping.is_set():
+        delay = interval
+        try:
+            manage_general(owner, "maintain")
+        except BlockingIOError:
+            delay = min(3, interval)
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError, AttributeError):
+            print("Memory: revisa las conexiones generales en el panel.", file=sys.stderr)
+        stopping.wait(delay)
 def _revoke(owner, dest, sid):
     # Disarm first. A failed cleanup cannot re-enable a link on the next poll.
     (dest / "enabled.json").unlink(missing_ok=True)
+    (dest / "autosave.json").unlink(missing_ok=True)
     owner._rpc("revoke", session=sid)
     (dest / "session-1.token").unlink(missing_ok=True)
 
@@ -86,7 +147,7 @@ def _revoke(owner, dest, sid):
 def _maintain(owner, record, sessions, instance):
     dest, r, sid, path = record
     flag = dest / "enabled.json"
-    if not flag.exists():
+    if not flag.exists() or (dest / "revoked").exists():
         _revoke(owner, dest, sid)
         return False
     marker = strict_json_loads(read_private(flag, limit=4096, root_allowed=False))
@@ -120,6 +181,9 @@ def _maintain(owner, record, sessions, instance):
         _replace(token, grant["token"])
         Binding(owner.data_socket, token, layout, *GENERAL, RIGHTS).connect()[0].close()
         arm(owner, dest, dict(expires=grant["expires_at"]))
+        if (dest / "revoked").exists():
+            _revoke(owner, dest, sid)
+            return False
     except Exception:
         _revoke(owner, dest, sid)
         raise
@@ -150,16 +214,33 @@ def _scan(owner, root, *, background=False):
             item = dict(folder=str(path.parent), path=str(path), layout=layout, client=client,
                         name=path.parent.name, protect=[])
             items.append(item)
-        item.update(active=active, identifier=dest.name, problem="", protect=[])
+        item.update(active=active, identifier=dest.name, problem="", protect=[],
+                    autosave=active and _autosave(dest, layout))
     return items
 
 
 def manage_general(owner, action, item=None):
-    if action not in ("scan", "maintain", "on", "off", "protect_on"):
+    if action not in ("scan", "maintain", "on", "off", "protect_on", "auto_on", "auto_off"):
         raise ProfileError("Acción desconocida.")
     with _locked(owner, create=action in ("on", "protect_on")) as root:
         if action in ("scan", "maintain"):
             return _scan(owner, root, background=action == "maintain")
+        if action in ("auto_on", "auto_off"):
+            for dest, receipt, sid, path in _records(root):
+                if dest.name != item.get("identifier") or str(path) != item.get("path"):
+                    continue
+                layout = receipt["options"]["layout"]
+                if action == "auto_off":
+                    (dest / "autosave.json").unlink(missing_ok=True)
+                else:
+                    sessions = {s["session"]: s for s in owner._rpc("sessions")}
+                    if not _maintain(owner, (dest, receipt, sid, path), sessions,
+                                     owner._rpc("capabilities")["instance"]):
+                        raise ProfileError("Conexión inactiva.")
+                    _replace(dest / "autosave.json", json.dumps(
+                        {"id": dest.name, "layout": layout, "mode": "shared-handoff-v1"}))
+                return _scan(owner, root)
+            raise ProfileError("Actualiza el perfil antes de cambiar el guardado.")
         if action == "off":
             for dest, r, sid, path in _records(root):
                 if dest.name == item.get("identifier") and str(path) == item["path"]:

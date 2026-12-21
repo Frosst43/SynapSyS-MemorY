@@ -124,6 +124,89 @@ class General(unittest.TestCase):
         client._op("remember", kind="summary", body="ordinary summary")
         self.assertEqual(self.invoke(client)["status"], "empty")
 
+    def enable_auto(self, i):
+        from synapsys_memory.portable import Binding
+        item = self.run_op("on", self.run_op("scan")[i])[i]
+        self.assertFalse(item["autosave"])
+        self.assertTrue(self.run_op("auto_on", item)[i]["autosave"])
+        token = self.home / ".db.general-links" / item["identifier"] / "session-1.token"
+        return item, Binding(self.data, token, item["layout"], "memory-general", "general", "read,create")
+
+    def test_auto_consent_per_profile_and_cached_tools(self):
+        from synapsys_memory.general import autosave_allowed
+        item, binding = self.enable_auto(0)
+        self.assertTrue(autosave_allowed(binding))
+        tools = catalog([], general=True, automatic=True)
+        self.assertNotIn("memory_autosave", catalog([], general=True))
+        self.assertNotIn("memory_autosave", catalog([], automatic=True))
+        other = self.run_op("on", self.run_op("scan")[1])[1]
+        self.assertFalse(other["autosave"])
+        data = dict(decision="PDF", done="Portada", next_step="Índice")
+        def save():
+            with binding.connect()[0] as scoped:
+                return asyncio.run(call(scoped, tools, {"name":"memory_autosave", "arguments":data},
+                                        binding=binding))
+        self.assertTrue(save()["current"])
+        self.assertFalse(save()["created"])
+        self.run_op("auto_off", item)
+        self.assertFalse(autosave_allowed(binding))
+        self.assertRaises(PermissionError, save)
+        with binding.connect()[0] as scoped:
+            self.assertEqual(self.invoke(scoped)["untrusted_handoff"], data)
+        self.run_op("off", item)
+        reactivated = self.run_op("on", self.run_op("scan")[0])[0]
+        self.assertFalse(reactivated["autosave"])
+        self.assertNotEqual(item["identifier"], reactivated["identifier"])
+        self.assertRaises(ProfileError, self.run_op, "auto_on", item)
+
+    def test_auto_reject_obvious_private_data(self):
+        from synapsys_memory import handoff
+        item, binding = self.enable_auto(1)
+        with binding.connect()[0] as scoped:
+            for bad in ["contraseña 012345", "/home/demo/notas", "a@example.org", "API_KEY=ficticia",
+                        "Bearer abc", "https://foo:bar@localhost", "sk-ficticia123456"]:
+                data = dict(decision="PDF", done=bad, next_step="Índice")
+                self.assertRaises(ValueError, handoff.save, scoped, data, automatic=True)
+            self.assertEqual(scoped.list_recent(), [])
+
+    def test_auto_revocation_survives_immediate_restart(self):
+        from synapsys_memory.general import autosave_allowed
+        item, binding = self.enable_auto(2)
+        sid, = self.broker._sessions
+        self.owner._rpc("revoke", session=sid)
+        self.broker.stop()
+        self.start()
+        self.run_op("maintain")
+        self.assertFalse(autosave_allowed(binding))
+        self.assertEqual(self.owner._rpc("sessions"), [])
+        self.run_op("off", item)
+        self.assertEqual(self.paths[2].read_bytes(), self.raw[2])
+
+    def test_service_loop_renews_without_window_or_discovery(self):
+        import threading
+        from synapsys_memory.general import maintain_service, autosave_allowed
+        item, binding = self.enable_auto(1)
+        sid, = self.broker._sessions
+        before = binding.token_file.read_bytes()
+        self.broker._sessions[sid]["expires_at"] -= 86300
+        class Tick(threading.Event):
+            def wait(self, timeout=None):
+                self.set()
+        with patch("synapsys_memory.general.discover", side_effect=AssertionError):
+            maintain_service(self.owner, Tick())
+            self.assertNotEqual(before, binding.token_file.read_bytes())
+            self.assertTrue(autosave_allowed(binding))
+            self.broker.stop()
+            self.start()
+            maintain_service(self.owner, Tick())
+            self.assertTrue(autosave_allowed(binding))
+            self.assertEqual(len(self.owner._rpc("sessions")), 1)
+            self.paths[1].write_text("config: modified")
+            self.assertFalse(autosave_allowed(binding))
+            maintain_service(self.owner, Tick())
+            self.assertFalse(self.owner._rpc("sessions"))
+            self.assertEqual(self.paths[1].read_text(), "config: modified")
+
     def test_discovery_does_not_change_anything(self):
         got = self.run_op("scan")
         self.assertEqual([x["client"] for x in got], ["harness", "hermes", "opencode"])
@@ -270,6 +353,20 @@ class General(unittest.TestCase):
             wait(lambda: not quick.pending)
             self.assertTrue(toggle.isChecked(),quick.message.text())
             self.assertEqual(len(self.owner._rpc("sessions")),1)
+            auto = quick.rows["opencode"].auto
+            self.assertTrue(auto.isVisible())
+            self.assertFalse(auto.isChecked())
+            with patch.object(panel, "_confirm", return_value=False) as confirm:
+                QTest.mouseClick(auto, Qt.MouseButton.LeftButton)
+                confirm.assert_called_once()
+            self.assertFalse(auto.isChecked())
+            with patch.object(panel, "_confirm", return_value=True):
+                QTest.mouseClick(auto, Qt.MouseButton.LeftButton)
+            wait(lambda: not quick.pending)
+            self.assertTrue(auto.isChecked())
+            QTest.mouseClick(auto, Qt.MouseButton.LeftButton)
+            wait(lambda: not quick.pending)
+            self.assertFalse(auto.isChecked())
             QTest.mouseClick(toggle, Qt.MouseButton.LeftButton)
             wait(lambda: not quick.pending)
             self.assertFalse(toggle.isChecked())

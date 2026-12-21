@@ -25,7 +25,7 @@ TOOLS = {
 }
 
 
-def catalog(features, *, general=False):
+def catalog(features, *, general=False, automatic=False):
     result = {}
     for action, (desc, required, optional) in TOOLS.items():
         if action == "propose" and FEATURE not in features:
@@ -40,7 +40,7 @@ def catalog(features, *, general=False):
         result[name] = dict(name=name, description=desc, inputSchema=dict(
             type="object", required=list(required), properties=fields, additionalProperties=False))
     if general:
-        result.update(handoff.tools())
+        result.update(handoff.tools(automatic=automatic))
         if "memory_context" in result:
             result["memory_context"]["description"] = (
                 "Extractos generales recientes para una revisión manual. Para continuar usa memory_resume.")
@@ -52,7 +52,7 @@ def catalog(features, *, general=False):
     return result
 
 
-async def call(store, tools, params):
+async def call(store, tools, params, *, binding=None):
     name = params["name"]
     schema = tools[name]["inputSchema"]
     args = params.get("arguments", {})
@@ -68,6 +68,11 @@ async def call(store, tools, params):
             raise ValueError
     if name == "memory_resume":
         return handoff.resume(store)
+    if name == "memory_autosave":
+        from .general import autosave_allowed
+        if binding is None or not autosave_allowed(binding):
+            raise PermissionError("Autoguardado desactivado.")
+        return handoff.save(store, args, automatic=True)
     if name == "memory_handoff":
         return handoff.save(store, args)
     if name == "memory_propose":
@@ -85,7 +90,11 @@ async def serve(store, policy, features, *, binding=None):
                and (binding.space, binding.project) == ("memory-general", "general"))
     if not general and policy.rights != {"read"}:
         raise PermissionError
-    tools = catalog(features, general=general)
+    automatic = False
+    if general:
+        from .general import autosave_allowed
+        automatic = autosave_allowed(binding)
+    tools = catalog(features, general=general, automatic=automatic)
     reader = asyncio.StreamReader(limit=262144)
     transport, _ = await asyncio.get_running_loop().connect_read_pipe(
         lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)
@@ -97,7 +106,7 @@ async def serve(store, policy, features, *, binding=None):
         try:
             if general:
                 with binding.connect()[0] as scoped:
-                    result = await call(scoped, tools, params)
+                    result = await call(scoped, tools, params, binding=binding)
             else:
                 result = await call(store, tools, params)
             text = json.dumps(result, ensure_ascii=False, allow_nan=False)
@@ -134,7 +143,7 @@ async def serve(store, policy, features, *, binding=None):
                 version = params["protocolVersion"]
                 reply(uid, result=dict(protocolVersion=version if version in VERSIONS else VERSIONS[-1],
                       capabilities={"tools": {}}, serverInfo=dict(name="SynapSyS-MemorY", version=__version__),
-                      instructions=handoff.SAFETY + " " +
+                      instructions=handoff.SAFETY + " " + (handoff.AUTO + " " if automatic else "") +
                                    (handoff.RESUME if general else "Para retomar, usa memory_context.") + " " +
                                    "No eludas la confirmación de Memory con otras herramientas."))
                 stage = 1

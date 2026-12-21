@@ -115,7 +115,7 @@ def _issue(owner, dest, entry, options, folders):
 
 
 def _purge(dest):
-    for name in ("enabled.json", "session-1.token", "session-2.token", "profile-1.json", "profile-2.json", "link.json"):
+    for name in ("revoked", "autosave.json", "enabled.json", "session-1.token", "session-2.token", "profile-1.json", "profile-2.json", "link.json"):
         (dest / name).unlink(missing_ok=True)
     dest.rmdir()
 

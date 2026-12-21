@@ -199,7 +199,17 @@ def main(argv: list[str] | None = None) -> int:
                               admin_key=key, client_gid=args.client_gid,
                               cross_query_policy=cross_policy):
                 print("Broker local activo (no exponer sockets ni clave a agentes no confiables)", file=sys.stderr)
-                stopping.wait()
+                if args.admin_key_file and args.client_gid is None:
+                    from .admin_panel_client import PanelClient
+                    from .general import maintain_service
+                    owner = PanelClient(args.db, args.admin_socket, args.admin_key_file,
+                                        data_socket=args.socket)
+                    try:
+                        maintain_service(owner, stopping)
+                    finally:
+                        owner.close()
+                else:
+                    stopping.wait()
             return 0
         if args.command.startswith("cross-query-"):
             return _cross_command(args, key)

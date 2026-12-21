@@ -62,6 +62,11 @@ class ClientRow(QFrame):
         self.repair = QPushButton("Revisar permisos")
         self.repair.clicked.connect(self.fix)
         layout.addWidget(self.repair)
+        self.auto = QCheckBox("Autoguardado")
+        self.auto.setAccessibleName("Autoguardado de relevo en " + title)
+        self.auto.setToolTip("Guarda el relevo en la memoria general compartida al terminar una tarea.")
+        self.auto.clicked.connect(self.change_auto)
+        layout.addWidget(self.auto)
         self.toggle = Switch(key)
         self.toggle.clicked.connect(self.change)
         layout.addWidget(self.toggle)
@@ -92,6 +97,8 @@ class ClientRow(QFrame):
         on = bool(item and item.get("active"))
         cleanup = bool(item and item.get("identifier") and not on)
         locked = bool(item and item["protect"])
+        self.auto.setVisible(on)
+        self.auto.setChecked(bool(on and item.get("autosave")))
         self.toggle.setChecked(on)
         self.repair.setVisible(cleanup)
         self.repair.setText("Retirar entrada")
@@ -113,6 +120,22 @@ class ClientRow(QFrame):
         self.detail.setToolTip(text)
         self.detail.setText(self.detail.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, 365))
         self.choice.setToolTip((item or {}).get("folder", ""))
+
+    def change_auto(self, enabled):
+        self.auto.setChecked(not enabled)
+        item = self.current()
+        if not item or not item.get("active"):
+            return
+        if enabled and not self.page.panel._confirm(
+                "Compartir relevos automáticamente",
+                f"Perfil de {self.key} · {item['name']}\n\n"
+                "Al terminar una tarea o despedirte, el asistente podrá guardar la decisión, "
+                "lo hecho y el siguiente paso sin pedir permiso cada vez. Todos los perfiles "
+                "de la memoria general podrán leerlos. No lo actives para trabajo privado. "
+                "Depende de la IA y no se garantiza si cierras el chat de golpe.",
+                "Activar autoguardado"):
+            return
+        self.page.request("auto_on" if enabled else "auto_off", item)
 
     def change(self, enabled):
         # The switch reflects the broker result, never an optimistic write.
@@ -169,7 +192,7 @@ class QuickAccess(QWidget):
         self.message = label("", "change")
         layout.addWidget(self.message)
         layout.addStretch()
-        layout.addWidget(label("Si ya estaba abierto, reinicia el cliente. Pide guardar un relevo compartido y prueba «continúa» en otro chat. "
+        layout.addWidget(label("Reabre el cliente tras cambiar las opciones. Puedes cerrar esta ventana. Prueba «continúa» en un chat nuevo. "
                                "Para separar proyectos, usa Por proyecto.", "hint"))
         self.timer = QTimer(self)
         self.timer.setInterval(60000)
@@ -218,6 +241,8 @@ class QuickAccess(QWidget):
         for row in self.rows.values():
             row.fill(value)
         self.message.setStyleSheet("color:#93e5c4;")
-        self.message.setText({"on": "Memory activada. Prueba «Recuerda que mi color favorito es el azul».",
+        self.message.setText({"auto_on": "Autoguardado compartido activado. Vuelve a abrir el cliente.",
+                              "auto_off": "Autoguardado desactivado. Se conservan los relevos anteriores.",
+                              "on": "Memory activada. Prueba «Recuerda que mi color favorito es el azul».",
                               "off": "Memory desactivada. Se ha retirado el acceso.",
                               "protect_on": "Permisos actualizados y Memory activada."}.get(operation, ""))
