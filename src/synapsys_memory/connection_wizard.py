@@ -103,7 +103,8 @@ class Connections(QWidget):
         start.addWidget(self.dual)
         start.addWidget(self.files)
         start.addWidget(label("Un solo perfil permite consultar recuerdos. Para dos proyectos necesitas "
-                              "dos perfiles distintos. Cada propuesta requiere tu autorización en el panel.", "hint"))
+                              "dos perfiles distintos. Cada chat usa el proyecto de su perfil. Las lecturas "
+                              "cruzadas y las notas propuestas requieren autorización individual.", "hint"))
         start.addStretch()
         self.next = button("Elegir perfiles", self.select_profiles, True)
         start.addLayout(row(button("Cancelar", self.home), None, self.next))
@@ -301,7 +302,7 @@ class Connections(QWidget):
                 if folder:
                     lines.append("Archivos   ·   " + folder)
             self.summary.setText("\n\n".join(lines))
-            self.note.setText("Acceso de lectura. " + ("Las acciones entre proyectos requieren confirmación. "
+            self.note.setText("Acceso de lectura. " + ("Confirma cada acción. Si una nota no indica destino, lo eliges tú. "
                 if self.dual.isChecked() else "") + ("Los archivos están desactivados. "
                 if not self.files_allowed() else "Solo textos privados y recuentos de líneas. ") +
                 "Podrás desconectar los perfiles desde este panel.")

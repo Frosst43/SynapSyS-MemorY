@@ -184,8 +184,10 @@ class PanelClient:
     def review_next(self):
         return self._online("review_next")
 
-    def review_decide(self, request_id, review_key, accept):
-        return self._online("review_decide", request_id=request_id, review_key=review_key, accept=accept)
+    def review_decide(self, request_id, review_key, accept, destination=None):
+        extra = {} if destination is None else {"destination": destination}
+        return self._online("review_decide", request_id=request_id, review_key=review_key,
+                            accept=accept, **extra)
 
     def requests(self):
         return self._online("cross_query_list")

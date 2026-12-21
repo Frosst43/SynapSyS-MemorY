@@ -20,7 +20,7 @@ def _save(path, value):
         file.write(value + "\n")
 
 
-def pair(owner, entry, output, layout, space, projects, folders, ttl):
+def pair(owner, entry, output, layout, space, projects, folders, ttl, *, routing=False):
     if (projects[0] == projects[1] or layout not in LAYOUTS or len(projects) != 2
             or len(folders) != 2 or not output.is_absolute() or not entry.is_absolute()
             or not entry.is_file() or not os.access(entry, os.X_OK)):
@@ -53,6 +53,8 @@ def pair(owner, entry, output, layout, space, projects, folders, ttl):
         for i, binding in enumerate(profiles):
             other = 1-i
             extra = {"folder": str(folders[other])} if folders[other] else {}
+            if routing:
+                extra["routing"] = True
             owner._rpc("review_link", session=ids[i], target_session=ids[other], **extra)
             store, _, features = binding.connect()
             store.close()

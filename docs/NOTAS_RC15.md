@@ -45,7 +45,7 @@ La restauración requiere el servicio actualizado y una base legible o ausente. 
 
 ## Instalar, actualizar y desinstalar en Linux
 
-Esta revisión Debian es **1.0.0~rc15-1**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
+Esta revisión Debian es **1.0.0~rc15-2**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
 
 ### Actualizar
 
@@ -62,3 +62,17 @@ Si vienes de RC14 o de una revisión que aún no tiene esta pestaña, abre el .d
 El proceso guiado conserva la unidad de usuario desactivada, la clave en `~/.config/synapsys-memory/` y la base y copias en `~/.local/state/synapsys-memory/`. No borra datos privados. Eliminar directamente el paquete por otros medios no ejecuta la preparación del panel. Una instalación personalizada o una unidad modificada requiere su propio procedimiento de mantenimiento. Si el sistema rechaza la retirada, comprueba el estado antes de repetir. La pestaña de instalación solo se ofrece en el panel Debian de la cuenta local con las rutas predeterminadas.
 
 **English.** Install the official .deb with your desktop package manager. In **Instalación**, select a newer package to save a verified copy before opening the installer. Reopen the panel after the update and restart the service if prompted. Disconnect clients before guided removal. The system removes the program for all users. Private memory, keys and snapshots stay in each home directory. Install again and choose **Reactivar Memory** to resume.
+
+## El proyecto de cada conversación
+
+**Conexiones** comparte una libreta general entre perfiles. Reserva ese modo para información que puedan conocer todos los asistentes conectados. Para trabajar en dos proyectos privados, abre **Por proyecto → Nueva conexión**, elige el cliente, marca **Vincular dos proyectos** y asigna una carpeta de perfil distinta a cada uno. Mantén abierto el panel para responder a las solicitudes. Si tu pareja de perfiles se creó antes de esta revisión, desconéctala y vuelve a vincularla para habilitar las nuevas propuestas.
+
+En los conectores de escritorio la identidad viene del permiso del servicio y del perfil. Todos los chats de un mismo perfil comparten un proyecto. Cambiar de carpeta o nombrar otro proyecto en el mensaje no modifica esa identidad. Si el cliente no distingue perfiles, no utilices una misma conexión para dos proyectos privados. La integración gestionada de Harness conserva su mecanismo específico de identificación de chat y carpeta. Estas opciones de escritorio no adivinan el proyecto de un chat a partir de su texto.
+
+- Pregunta «¿Qué proyecto tiene esta conexión? Usa memory_context». La respuesta de la herramienta incluye el cliente, el espacio y el proyecto verificados. Si hay un vínculo apto, indica también el proyecto asociado.
+- Para una nota sin destino claro o en el proyecto activo, pide **memory_project_note**. El panel muestra el origen y el texto literal. Selecciona uno de los dos proyectos y autoriza una vez. No hay un destino marcado de antemano. Para una acción con destino explícito en el otro proyecto sigue disponible **memory_propose**. Solo permite la acción y el destino revisados.
+- Para consultar el otro proyecto, pide **memory_linked_recall** con el proyecto y la consulta. Solo se ofrece si la política de lectura lo permite. El panel indica qué perfil recibirá los extractos y qué proyecto se consultará. Si autorizas, la búsqueda entrega una sola vez hasta tres fragmentos del cuerpo, con un presupuesto de 2048 bytes para los extractos. Esos datos podrían permanecer en el chat receptor.
+
+Con un único perfil de proyecto el acceso sigue siendo de lectura. Cancelar, dejar pasar el plazo de 45 segundos o retirar el vínculo antes de ejecutar impide la operación. La elección de herramienta depende del cliente y de la IA. La autorización se aplica en el servicio de Memory y no gobierna herramientas externas del cliente.
+
+**English.** Use a separate desktop profile per private project. Ask for memory_context to check its assigned scope. In a linked pair, memory_project_note asks you to choose the destination with no default. If policy allows, memory_linked_recall requests one approved search of the linked project. Keep the panel open to respond. Chats that share a profile also share its project.

@@ -20,7 +20,7 @@ def build(wheel: Path, output: Path) -> Path:
     if match is None:
         raise ValueError("Selecciona una rueda universal de synapsys-memory.")
     version = match[1]
-    debian_version = version.replace("rc", "~rc") + "-1"
+    debian_version = version.replace("rc", "~rc") + "-2"
     output.mkdir(parents=True, exist_ok=True)
     destination = output / f"synapsys-memory_{version}_all.deb"
     if destination.exists():

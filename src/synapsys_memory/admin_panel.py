@@ -470,8 +470,11 @@ class AdminPanel(QMainWindow):
             self._approval = None
             accept = bool(dialog.confirmed and result == QDialog.DialogCode.Accepted
                           and time.time() < view['expires_at'])
+            extra = {}
+            if accept and view["operation"] == "choose_note":
+                extra["destination"] = dialog.choice.currentData()
             self._send('review_decide', request_id=view['request_id'],
-                       review_key=view['review_key'], accept=accept)
+                       review_key=view['review_key'], accept=accept, **extra)
             dialog.deleteLater()
 
         dialog.finished.connect(finish)

@@ -11,7 +11,11 @@ import time
 
 from . import reviewed_file as files
 from .secureio import canonical_path, _sqlite_directory
-from .store import MemoryStore
+from .store import MemoryStore, read_approved_bodies
+from .cross_query import bounded_extracts, MAX_QUERY_CHARS
+
+ROUTING = "project-routing-v1"
+LINK_READ = "linked-read-v1"
 
 FEATURE = "owner-review-v1"
 TTL = 45
@@ -44,6 +48,7 @@ class Link:
     destination: dict = field(repr=False)
     folder: Path | None
     identity: tuple | None
+    routing: bool = False
 
 
 @dataclass
@@ -53,10 +58,12 @@ class Pending:
     detail: object = field(repr=False)
     deadline: float
     decision: bool | None = None
+    selected: str | None = None
 
 
 class Reviews:
-    def __init__(self, sessions, db):
+    def __init__(self, sessions, db, cross):
+        self.cross = cross
         self.sessions, self.db = sessions, db
         self.links = {}
         self.pending = {}
@@ -74,14 +81,17 @@ class Reviews:
     def admin(self, action, args):
         self.prune()
         if action == "review_link":
-            require(set(args) in ({"session", "target_session"},
-                                  {"session", "target_session", "folder"}))
+            require({"session", "target_session"} <= set(args) <=
+                    {"session", "target_session", "folder", "routing"})
+            routing = args.get("routing", False)
+            require(type(routing) is bool)
             sid, target = args["session"], args["target_session"]
             a, b = self.sessions[sid], self.sessions[target]
             require(sid not in self.links and a["project"] != b["project"]
                     and a["space"] == b["space"] and a["rights"] == b["rights"] == {"read"})
             folder = Path(args["folder"]) if "folder" in args else None
-            self.links[sid] = Link(sid, target, a, b, folder, folder_id(folder))
+            require(a["space"] != "memory-general")
+            self.links[sid] = Link(sid, target, a, b, folder, folder_id(folder), routing)
             return {"source": a["project"], "destination": b["project"], "files": folder is not None}
         if action == "review_unlink":
             require(set(args) == {"session"})
@@ -92,12 +102,18 @@ class Reviews:
             require(not args)
             return next((dict(item.view) for item in self.pending.values()
                          if item.decision is None), None)
-        require(action == "review_decide" and set(args) == {"request_id", "review_key", "accept"}
+        fields = {"request_id", "review_key", "accept"}
+        require(action == "review_decide" and fields <= set(args) <= fields | {"destination"}
                 and type(args["accept"]) is bool)
         item = next((p for p in self.pending.values() if p.view["request_id"] == args["request_id"]), None)
         require(item is not None and item.decision is None
                 and item.view["review_key"] == args["review_key"])
-        # The owner can only decide on the immutable preview, never replace its fields.
+        # Only the owner may fill the one missing field of an ambiguous note.
+        if args["accept"] and item.view["operation"] == "choose_note":
+            require(args.get("destination") in item.view["choices"])
+            item.selected = args["destination"]
+        else:
+            require("destination" not in args)
         item.decision = args["accept"]
         return {"accepted": item.decision}
 
@@ -123,7 +139,13 @@ class Reviews:
     def _prepare(self, link, destination, operation, text="", filename="", memory_id=""):
         a, b = link.origin, link.destination
         require(all(type(s) is str for s in (destination, operation, text, filename, memory_id)))
-        require(destination == b["project"] and operation in ("note", "update", "edit", "count_lines"))
+        if operation == "choose_note":
+            require(link.routing and not destination and not filename and not memory_id)
+        elif operation == "linked_read":
+            require(destination == b["project"] and self.can_read(link)
+                    and not filename and not memory_id and len(text) <= MAX_QUERY_CHARS)
+        else:
+            require(destination == b["project"] and operation in ("note", "update", "edit", "count_lines"))
         files.validate_text(text)
         if operation != "count_lines":
             require(text.strip() and (operation == "edit" or text.strip() == text))
@@ -134,7 +156,11 @@ class Reviews:
                     operation=operation, text=text, filename=filename, memory_id=memory_id,
                     request_id=secrets.token_hex(20), review_key=secrets.token_hex(24))
         detail = None
-        if operation in ("note", "update"):
+        if operation == "choose_note":
+            view.update(choices=(a["project"], b["project"]), title="Nota de proyecto")
+        elif operation == "linked_read":
+            view.update(limit=3, max_bytes=2048)
+        elif operation in ("note", "update"):
             require(not filename and bool(memory_id) == (operation == "update"))
             if operation == "update":
                 require(memory_id.isascii() and memory_id.isprintable() and len(memory_id) <= 100)
@@ -155,6 +181,10 @@ class Reviews:
         view["expires_at"] = min(time.time()+TTL, a["expires_at"], b["expires_at"])
         return Pending(link, view, detail, min(time.monotonic()+TTL, a["deadline"], b["deadline"]))
 
+    def can_read(self, link):
+        return link.routing and self.cross.policy.allows(
+            link.origin["space"], link.origin["project"], link.destination["project"])
+
     def _store(self, link):
         return MemoryStore(self.db, space=link.origin["space"], project=link.destination["project"],
                            actor="owner-review")
@@ -162,6 +192,21 @@ class Reviews:
     def _apply(self, item):
         view, link, detail = item.view, item.link, item.detail
         op = view["operation"]
+        if op == "choose_note":
+            require(link.routing and item.selected in view["choices"])
+            with MemoryStore(self.db, space=view["space"], project=item.selected,
+                             actor="owner-review") as store:
+                result = store.remember(view["text"], title=view["title"], source="owner-review")
+                return {"state": "created" if result["created"] else "unchanged",
+                        "project": item.selected, "space": view["space"]}
+        if op == "linked_read":
+            # Never query the other project until the exact preview is accepted and consumed.
+            require(self.can_read(link))
+            bodies = read_approved_bodies(self.db, space=view["space"], project=view["destination"],
+                                          query=view["text"], limit=view["limit"])
+            result = bounded_extracts(bodies, limit=view["limit"], max_bytes=view["max_bytes"])
+            require(time.monotonic() < item.deadline and time.time() < view["expires_at"])
+            return {"state": "read", "source_project": view["destination"], **result}
         if op in ("note", "update"):
             with self._store(link) as store:
                 if op == "note":

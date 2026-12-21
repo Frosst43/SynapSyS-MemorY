@@ -49,6 +49,8 @@ def _paths(options, root):
             _scope(value, "name")
         except ValueError:
             raise ProfileError("Usa nombres de 1 a 96 caracteres sin espacios. Empieza por una letra o cifra.") from None
+    if options["space"] == "memory-general" and not options.get("general"):
+        raise ProfileError("El espacio memory-general está reservado para Conexiones. Elige otro espacio.")
     profiles = [config_path(p, layout) for p in options["profiles"]]
     if len(set(profiles)) != len(profiles):
         raise ProfileError("Cada proyecto necesita su propia carpeta de perfil.")
@@ -92,7 +94,7 @@ def _plan(options, root, entry):
 def _issue(owner, dest, entry, options, folders):
     layout, space, projects, ttl = (options[k] for k in ("layout", "space", "projects", "ttl"))
     if len(projects) == 2:
-        return pair(owner, entry, dest, layout, space, projects, folders, ttl)
+        return pair(owner, entry, dest, layout, space, projects, folders, ttl, routing=True)
     dest.mkdir(mode=0o700)
     sid = "desktop-" + secrets.token_hex(14)
     project = projects[0]

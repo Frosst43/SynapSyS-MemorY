@@ -3,7 +3,7 @@ import math
 import time
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
+from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QPlainTextEdit,
                                QPushButton, QVBoxLayout, QWidget)
 
 
@@ -51,7 +51,9 @@ class ApprovalDialog(QDialog):
 
         op = view["operation"]
         label("SYNAPSYS-MEMORY    /    " + view["space"], "brand")
-        label({"note": "Crear una nota en otro proyecto", "update": "Corregir un recuerdo en otro proyecto",
+        label({"choose_note": "¿En qué proyecto guardamos esta nota?",
+               "linked_read": "Consultar recuerdos del proyecto vinculado",
+               "note": "Crear una nota en otro proyecto", "update": "Corregir un recuerdo en otro proyecto",
                "edit": "Modificar un archivo en otro proyecto",
                "count_lines": "Contar líneas en otro proyecto"}[op], "action")
         route = QWidget()
@@ -59,14 +61,26 @@ class ApprovalDialog(QDialog):
         cols = QHBoxLayout(route)
         for key, title in (("source", "Origen"), ("destination", "Destino")):
             block = QVBoxLayout()
+            if op == "linked_read":
+                title = "Chat que recibe" if key == "source" else "Proyecto consultado"
             label(title, target=block)
-            label(view[key], "project", block)
+            if op == "choose_note" and key == "destination":
+                self.choice = QComboBox()
+                self.choice.setAccessibleName("Proyecto de destino")
+                self.choice.addItem("Elige un proyecto…", None)
+                for project in view["choices"]:
+                    self.choice.addItem(project, project)
+                block.addWidget(self.choice)
+            else:
+                label(view[key], "project", block)
             cols.addLayout(block, 1)
             if key == "source":
                 label("→", "brand", cols)
         layout.addWidget(route)
-        label(f"Cliente · {view['client']}    /    Sesión · {view['session']}    →    {view['target_session']}")
-        if op in ("note", "update"):
+        label(f"Cliente · {view['client']}    /    Sesión de origen · {view['session']}")
+        if op == "linked_read":
+            label("Consulta exacta", "section")
+        elif op in ("note", "update", "choose_note"):
             label(view["title"], "section")
             if op == "update":
                 label(f"ID · {view['memory_id']}    /    Revisión · {view['revision']}")
@@ -75,10 +89,14 @@ class ApprovalDialog(QDialog):
         if "before" in view:
             label("Contenido que recibirá wc por entrada estándar" if op == "count_lines" else "Antes")
             field("before", view["before"])
-        if op == "count_lines":
+        if op == "linked_read":
+            field("query", view["text"])
+            label("Se enviarán al chat de origen hasta 3 extractos con un presupuesto "
+                  "de 2048 bytes. Pueden permanecer en su historial.")
+        elif op == "count_lines":
             label("/usr/bin/wc -l    ·    Solo se devolverá el número de saltos de línea.", "section")
         else:
-            label("Texto de la nota" if op == "note" else "Después")
+            label("Texto de la nota" if op in ("note", "choose_note") else "Después")
             field("after", view["text"])
         self.countdown = label("")
         buttons = QHBoxLayout()
@@ -89,6 +107,10 @@ class ApprovalDialog(QDialog):
         self.allow = QPushButton("Autorizar una vez")
         self.allow.setObjectName("approveRequest")
         self.allow.setAutoDefault(False)
+        if op == "choose_note":
+            self.allow.setEnabled(False)
+            self.choice.currentIndexChanged.connect(
+                lambda _: self.allow.setEnabled(self.choice.currentData() in view["choices"]))
         self.allow.clicked.connect(self._approve)
         buttons.addStretch()
         buttons.addWidget(self.cancel)
@@ -110,6 +132,6 @@ class ApprovalDialog(QDialog):
         return True
 
     def _approve(self):
-        if self.isVisible() and self._tick():
+        if self.isVisible() and self.allow.isEnabled() and self._tick():
             self.confirmed = True
             self.accept()

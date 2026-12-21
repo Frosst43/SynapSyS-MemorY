@@ -347,8 +347,8 @@ class BrokerDaemon:
         self._backups = Backups(self.db)
         self._sessions: dict[str, dict] = {}
         self._tokens: dict[bytes, str] = {}
-        self._reviews = approvals.Reviews(self._sessions, self.db)
         self._cross = CrossQueryQueue(cross_query_policy)
+        self._reviews = approvals.Reviews(self._sessions, self.db, self._cross)
         self._owned_sockets: dict[Path, tuple[int, int]] = {}
         self._serving: set[_Server] = set()
         self._stopping = False
@@ -702,6 +702,11 @@ class BrokerDaemon:
                         and self._sessions.get(pair.target) is pair.destination
                         and not _expired(pair.destination)):
                     profile["features"].append(approvals.FEATURE)
+                    if pair.routing:
+                        profile["linked_project"] = pair.destination["project"]
+                        profile["features"].append(approvals.ROUTING)
+                        if self._reviews.can_read(pair):
+                            profile["features"].append(approvals.LINK_READ)
                 return profile
             if action not in RIGHTS_BY_ACTION:
                 self._denials.record("action_not_allowed",
