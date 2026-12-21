@@ -58,7 +58,7 @@ def catalog(features, *, general=False, automatic=False):
     return result
 
 
-async def call(store, tools, params, *, binding=None):
+async def call(store, tools, params, *, binding=None, workspace=None):
     name = params["name"]
     schema = tools[name]["inputSchema"]
     args = params.get("arguments", {})
@@ -83,6 +83,9 @@ async def call(store, tools, params, *, binding=None):
         return await reviewed_proposal(store, args["destination"], "linked_read", text=args["query"])
     if name == "memory_context" and binding is not None:
         return {"scope": verified_scope(store, binding), **store.project_context()}
+    if workspace is not None and name in ("memory_resume", "memory_autosave", "memory_handoff"):
+        from .workspace_handoff import invoke
+        return invoke(store, binding, workspace, name, args)
     if name == "memory_resume":
         return handoff.resume(store)
     if name == "memory_autosave":

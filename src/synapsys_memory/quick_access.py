@@ -65,7 +65,6 @@ class ClientRow(QFrame):
         layout.addWidget(self.repair)
         self.auto = QCheckBox(tr("Autoguardado"))
         self.auto.setAccessibleName(tr("Autoguardado de relevo en ") + title)
-        self.auto.setToolTip(tr("Guarda el relevo en la memoria general compartida al terminar una tarea."))
         self.auto.clicked.connect(self.change_auto)
         layout.addWidget(self.auto)
         self.toggle = Switch(key)
@@ -106,6 +105,9 @@ class ClientRow(QFrame):
         on = bool(item and item.get("active"))
         cleanup = bool(item and item.get("identifier") and not on)
         locked = bool(item and item["protect"])
+        per_folder = on and item.get("workspace_handoffs")
+        self.auto.setToolTip(tr("Cada carpeta de Harness web conserva su último relevo.") if per_folder else
+                             tr("Guarda el relevo en la memoria general compartida al terminar una tarea."))
         self.auto.setVisible(on)
         self.auto.setChecked(bool(on and item.get("autosave")))
         self.toggle.setChecked(on)
@@ -118,6 +120,10 @@ class ClientRow(QFrame):
         self.status.setStyleSheet("color:#86e2bd;" if on else "color:#bbbcc8;")
         if not item:
             text = tr("Abre el cliente una vez o usa la pestaña Por proyecto.")
+        elif per_folder:
+            text = tr("Relevos por carpeta · Notas generales compartidas")
+        elif on and self.key == "harness" and Path(item["folder"]).name == "web":
+            text = tr("Relevo común. Desactiva y reactiva Memory para separar carpetas.")
         elif locked:
             text = tr("Al activar, revisa los permisos de la carpeta.")
         elif cleanup:
@@ -136,8 +142,10 @@ class ClientRow(QFrame):
         item = self.current()
         if not item or not item.get("active"):
             return
+        per_folder = item.get("workspace_handoffs")
         if enabled and not self.page.panel._confirm(
-                tr("Compartir relevos automáticamente"),
+                tr("Relevos por carpeta") if per_folder else tr("Compartir relevos automáticamente"),
+                tr("Harness web guardará un resumen al terminar la tarea si lo detecta la IA. Los chats de la misma carpeta comparten el último relevo. Abre cada proyecto en su propia carpeta. Las notas generales siguen compartidas. Evita datos privados.") if per_folder else
                 tr('Perfil de {} · {}\n\nAl terminar una tarea o despedirte, el asistente podrá guardar la decisión, lo hecho y el siguiente paso sin pedir permiso cada vez. Todos los perfiles de la memoria general podrán leerlos. No lo actives para trabajo privado. Depende de la IA y no se garantiza si cierras el chat de golpe.').format(self.key, self.profile_name(item)),
                 tr("Activar autoguardado")):
             return

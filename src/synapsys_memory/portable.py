@@ -143,6 +143,8 @@ def main(argv=None, *, desktop=False):
     group = cli.add_mutually_exclusive_group()
     group.add_argument("--format", choices=LAYOUTS)
     group.add_argument("--sample", type=Path, help="JSON or YAML example for layout detection")
+    if desktop:
+        cli.add_argument("--harness-projects", action="store_true")
     options = cli.parse_args(argv)
     binding = Binding(options.socket, options.token_file, options.client, options.space,
                       options.project, options.rights)
@@ -159,7 +161,9 @@ def main(argv=None, *, desktop=False):
                 from .desktop_stdio import serve
                 if options.action != "serve":
                     raise Incompatible("Expected serve.")
-                asyncio.run(serve(store, policy, features, binding=binding))
+                from .workspace_handoff import from_host
+                workspace = from_host(binding) if options.harness_projects else None
+                asyncio.run(serve(store, policy, features, binding=binding, workspace=workspace))
                 return 0
             if options.action == "context":
                 result = context(store, policy, features)

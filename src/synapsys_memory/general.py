@@ -217,6 +217,7 @@ def _scan(owner, root, *, background=False):
                         name=path.parent.name, protect=[])
             items.append(item)
         item.update(active=active, identifier=dest.name, problem="", protect=[],
+                    workspace_handoffs=active and layout == "harness" and (dest / "workspace.key").is_file(),
                     autosave=active and _autosave(dest, layout))
     return items
 

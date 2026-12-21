@@ -2,11 +2,13 @@
 
 SynapSyS-MemorY guarda recuerdos en una base SQLite de tu ordenador. Puedes recuperarlos por ID o buscar palabras en el título, el texto y las etiquetas. Cada recuerdo pertenece a un espacio y un proyecto. El motor funciona sin modelos de IA, servicios externos ni GPU.
 
-**1.0.0rc15 · Candidata local para pruebas.** [Conectar Harness, Hermes u OpenCode](docs/NOTAS_RC15.md) · [English quick start](docs/NOTAS_RC15.md#english-quick-start) · [Seguridad](SECURITY.md)
+**1.0.0rc15-7 · Candidata local para pruebas.** [Conectar Harness, Hermes u OpenCode](docs/NOTAS_RC15.md) · [English quick start](docs/NOTAS_RC15.md#english-quick-start) · [Seguridad](SECURITY.md)
 
 **Activa Memory en la pestaña Conexiones.** Cada interruptor permite consultar y añadir recuerdos en la memoria general compartida. Desactivarlo revoca el acceso sin borrar los recuerdos. No hace falta elegir proyecto.
 
-**Continuidad.** Puedes activar el autoguardado por perfil y cerrar la ventana con el servicio en marcha. En modo manual pide guardar un relevo compartido con la decisión, el trabajo realizado y el siguiente paso. Abre un chat nuevo en otro asistente conectado y escribe «continúa». La recuperación depende del cliente y del modelo. El relevo general queda visible para todos los perfiles activados. [Límites y prueba](docs/NOTAS_RC15.md).
+**Harness web en Linux.** Las conexiones nuevas de la revisión 7 guardan un relevo por carpeta. Abre cada proyecto en su propia carpeta y escribe «continúa» en un chat nuevo de esa carpeta. Las notas generales siguen compartidas. [Cómo actualizar una conexión anterior](docs/NOTAS_RC15.md#relevos-por-carpeta-en-harness-web).
+
+**Continuidad en los perfiles con relevo general.** Puedes activar el autoguardado por perfil y cerrar la ventana con el servicio en marcha. En modo manual pide guardar un relevo compartido con la decisión, el trabajo realizado y el siguiente paso. Abre un chat nuevo en otro asistente conectado y escribe «continúa». La recuperación depende del cliente y del modelo. El relevo general queda visible para todos los perfiles activados. [Límites y prueba](docs/NOTAS_RC15.md).
 
 **[Vigencia](docs/NOTAS_RC15.md#vigencia-de-los-recuerdos).** Cuando hay dos decisiones distintas con el mismo título en un proyecto, puedes compararlas y elegir cuál seguir. Hasta entonces, ambas quedan fuera de las consultas.
 

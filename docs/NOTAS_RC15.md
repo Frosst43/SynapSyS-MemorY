@@ -35,14 +35,26 @@ La gestión automática de perfiles, las acciones entre proyectos, el servicio e
 
 **English.** Run `synapsys-memory-panel --portable` for the separate shared notebook. Windows and macOS default to this experimental panel and still need native validation. Choose a trusted client, grant read-only or read-and-create access and merge the snippet into its MCP settings. Keep the panel open. Revoke access to invalidate a link permanently. Closing pauses access, reopening restores authorized links. Linux retains the full desktop by default.
 
+## Relevos por carpeta en Harness web
+
+En Linux, el interruptor de Harness web crea conexiones por carpeta desde la RC15-7. Para actualizar una conexión antigua, termina los turnos, desactiva y reactiva Memory en el perfil web, comprueba «Relevos por carpeta» y vuelve a elegir Autoguardado si lo deseas. Reinicia Harness web. El resumen general anterior se conserva sin atribuirlo a ningún proyecto. Las notas generales continúan compartidas.
+
+Abre dos conversaciones, una en cada carpeta. Deja una decisión, un avance y un siguiente paso diferentes y despídete. Abre un chat nuevo en cada carpeta y escribe «continúa». Cada carpeta devuelve su propio resumen. Los chats en la misma carpeta comparten el último, aunque sus títulos difieran. Si falta una carpeta válida o cambia tras la conexión, el adaptador bloquea el acceso. Abre otro chat en la carpeta correcta. Una carpeta nueva, movida o renombrada puede empezar sin relevo. Si dos proyectos se abren en una carpeta común, el texto del chat no los separa.
+
+La identidad se calcula en Harness con la ruta real, el dispositivo y el inodo. El servicio verifica la autorización de la conexión antes de consultar o guardar en un espacio reservado. El modelo no elige el destino. Los resúmenes entran en la copia de seguridad de Memory. Este mecanismo evita mezclas accidentales y no aísla procesos que ya tengan acceso a los archivos del usuario. Mantén los datos privados fuera de las notas generales. El panel portátil, Harness headless, Hermes y OpenCode conservan sus modos previos.
+
+**Harness web on Linux, revision 7.** Reconnect older web profiles with the Memory switch, re-enable autosave if desired, then restart Harness. Open each project in its own folder. New chats in that folder resume its latest handoff. General notes remain shared. Old shared handoffs stay in the general notebook. Moving a folder can change its identity.
+
 ## Escritorio completo de Linux
+
+Los pasos para intercambiar relevos generales se aplican a los perfiles sin la función por carpeta.
 
 1. Activa dos perfiles privados de prueba desde **Conexiones**. Vuelve a abrir sus clientes si hace falta.
 2. En un chat escribe «Guarda un relevo compartido. Decisión: formato PDF. Hecho: portada revisada. Siguiente paso: comprobar el índice».
 3. En otro asistente abre un chat nuevo y escribe solo «continúa». Comprueba las tres referencias. La respuesta debe presentar el estado sin ejecutar acciones.
 4. Si el cliente no consulta el relevo, pide «Usa memory_resume». Si no hay relevo, aporta contexto. Apagar el interruptor retira el acceso sin borrar los datos.
 
-**Un relevo general compartido.** Todos los perfiles conectados a la memoria general pueden leerlo y añadir otro. Se usa el último resumen válido de relevo si encabeza la lista de resúmenes vigentes. Una nota normal no lo desplaza. Un resumen ajeno o inválido en primer lugar impide la recuperación. Repetir un relevo antiguo idéntico no lo vuelve a situar en cabeza. Comprueba el indicador current. Cada nuevo relevo retira el anterior. Si el último caduca o se elimina, pide contexto para continuar.
+**Un relevo general compartido.** Los perfiles con relevo general pueden leerlo y añadir otro. Se usa el último resumen válido de relevo si encabeza la lista de resúmenes vigentes. Una nota normal no lo desplaza. Un resumen ajeno o inválido en primer lugar impide la recuperación. Repetir un relevo antiguo idéntico no lo vuelve a situar en cabeza. Comprueba el indicador current. Cada nuevo relevo retira el anterior. Si el último caduca o se elimina, pide contexto para continuar.
 
 En el modo manual, pide el relevo al asistente. El conector no vigila conversaciones, no guarda el historial al cerrar y no selecciona el proyecto por carpeta. La herramienta de escritura está disponible para el asistente autorizado y la petición explícita es una instrucción al modelo, no una confirmación técnica. No incluyas secretos ni información privada. Si trabajas en proyectos distintos, utiliza **Por proyecto** con perfiles separados. Este modo mantiene sus permisos y su propia recuperación con memory_context.
 
@@ -56,7 +68,7 @@ Enable two test profiles in **Connections** and restart those clients if needed.
 
 El interruptor del asistente mantiene su significado. Para que el asistente pueda guardar un relevo por iniciativa propia, marca **Autoguardado** en el perfil conectado y acepta el aviso. Es opcional y viene apagado. Vuelve a abrir el cliente para actualizar las herramientas. Si lo desmarcas, la operación de autoguardado deja de estar disponible incluso para conexiones abiertas. Siguen disponibles las notas y el relevo manual. Apaga el interruptor de Memory para retirar el acceso completo.
 
-Al terminar una tarea o despedirte, el cliente puede guardar la decisión, el trabajo hecho y el siguiente paso. Por ejemplo, «Quedamos en PDF. Ya revisé la portada. Mañana toca comprobar el índice. Lo dejamos aquí». Comprueba el relevo en un chat nuevo con «continúa». Todos los perfiles conectados a la memoria general pueden leerlo. No actives el autoguardado con datos privados. El filtro de credenciales, correos y rutas comunes es parcial. El asistente decide cuándo llamar a la herramienta. El conector no recibe el historial ni un aviso fiable al cerrar la aplicación de golpe.
+Al terminar una tarea o despedirte, el cliente puede guardar la decisión, el trabajo hecho y el siguiente paso. Por ejemplo, «Quedamos en PDF. Ya revisé la portada. Mañana toca comprobar el índice. Lo dejamos aquí». Comprueba el relevo en un chat nuevo con «continúa». El alcance depende del perfil y de la carpeta en Harness web. No actives el autoguardado con datos privados. El filtro de credenciales, correos y rutas comunes es parcial. El asistente decide cuándo llamar a la herramienta. El conector no recibe el historial ni un aviso fiable al cerrar la aplicación de golpe.
 
 Con el servicio de escritorio del propietario actualizado y en ejecución, puedes cerrar la ventana de administración. El servicio verifica cada minuto las conexiones generales autorizadas y renueva las próximas a vencer. Al reiniciarse recupera las conexiones vigentes. Los perfiles de proyecto no se renuevan por este mecanismo. Si el perfil cambia o revocas el acceso, revisa Conexiones. El arranque al iniciar sesión requiere tener habilitado el servicio local. Reinicia el servicio después de actualizarlo cuando no haya operaciones activas.
 
@@ -80,7 +92,7 @@ La restauración requiere el servicio actualizado y una base legible o ausente. 
 
 ## Instalar, actualizar y desinstalar en Linux
 
-Esta revisión Debian es **1.0.0~rc15-6**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
+Esta revisión Debian es **1.0.0~rc15-7**. El gestor del sistema gestiona el programa de todo el equipo. La aplicación conserva los recuerdos en la carpeta privada de cada usuario. Para instalar, abre el archivo oficial `synapsys-memory_1.0.0rc15_all.deb` con Discover u otro instalador de paquetes Debian. Comprueba el origen y la suma publicada antes de autorizarlo. Si faltan bibliotecas, el gestor necesita acceso a los repositorios de la distribución. Abre **SynapSyS-MemorY — Administración** y pulsa **Activar Memory**.
 
 ### Actualizar
 
@@ -102,7 +114,7 @@ El proceso guiado conserva la unidad de usuario desactivada, la clave en `~/.con
 
 **Conexiones** comparte una libreta general entre perfiles. Reserva ese modo para información que puedan conocer todos los asistentes conectados. Para trabajar en dos proyectos privados, abre **Por proyecto → Nueva conexión**, elige el cliente, marca **Vincular dos proyectos** y asigna una carpeta de perfil distinta a cada uno. Mantén abierto el panel para responder a las solicitudes. Si tu pareja de perfiles se creó antes de esta revisión, desconéctala y vuelve a vincularla para habilitar las nuevas propuestas.
 
-En los conectores de escritorio la identidad viene del permiso del servicio y del perfil. Todos los chats de un mismo perfil comparten un proyecto. Cambiar de carpeta o nombrar otro proyecto en el mensaje no modifica esa identidad. Si el cliente no distingue perfiles, no utilices una misma conexión para dos proyectos privados. La integración gestionada de Harness conserva su mecanismo específico de identificación de chat y carpeta. Estas opciones de escritorio no adivinan el proyecto de un chat a partir de su texto.
+En los conectores de escritorio la identidad viene del permiso del servicio y del perfil. Los chats de un perfil de proyecto comparten su proyecto. Los relevos de Harness web tienen el alcance por carpeta descrito arriba. Cambiar de carpeta o nombrar otro proyecto en el mensaje no modifica esa identidad. Si el cliente no distingue perfiles, no utilices una misma conexión para dos proyectos privados. La integración gestionada de Harness conserva su mecanismo específico de identificación de chat y carpeta. Estas opciones de escritorio no adivinan el proyecto de un chat a partir de su texto.
 
 - Pregunta «¿Qué proyecto tiene esta conexión? Usa memory_context». La respuesta de la herramienta incluye el cliente, el espacio y el proyecto verificados. Si hay un vínculo apto, indica también el proyecto asociado.
 - Para una nota sin destino claro o en el proyecto activo, pide **memory_project_note**. El panel muestra el origen y el texto literal. Selecciona uno de los dos proyectos y autoriza una vez. No hay un destino marcado de antemano. Para una acción con destino explícito en el otro proyecto sigue disponible **memory_propose**. Solo permite la acción y el destino revisados.

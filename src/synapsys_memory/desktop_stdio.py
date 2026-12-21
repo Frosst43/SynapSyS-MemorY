@@ -18,7 +18,7 @@ def reply(uid, **fields):
     print(data, flush=True)
 
 
-async def serve(store, policy, features, *, binding=None):
+async def serve(store, policy, features, *, binding=None, workspace=None):
     general = (binding is not None and policy.rights == {"read", "create"}
                and (binding.space, binding.project) == ("memory-general", "general"))
     if not general and policy.rights != {"read"}:
@@ -40,6 +40,14 @@ async def serve(store, policy, features, *, binding=None):
                 description += (f"Proyecto vinculado {scope['linked_project']}. Si el destino de una nota "
                                 "es ambiguo usa memory_project_note y espera la elección en el panel. ")
     tools = catalog(features, general=general, automatic=automatic)
+    if workspace is not None:
+        if not general or binding.client != "harness":
+            raise PermissionError
+        description = ("El relevo pertenece solo a la carpeta de este chat. "
+                       "Las notas generales se comparten. No guardes datos privados. ")
+        tools["memory_handoff"]["description"] = (
+            "Guarda un relevo solo para la carpeta actual si se solicita expresamente. "
+            "No incluyas secretos ni datos privados.")
     if scope and "memory_context" in tools:
         tools["memory_context"]["description"] += " " + description
     reader = asyncio.StreamReader(limit=262144)
@@ -59,7 +67,7 @@ async def serve(store, policy, features, *, binding=None):
             if general:
                 with binding.connect()[0] as scoped:
                     reporter = scoped
-                    result = await call(scoped, tools, params, binding=binding)
+                    result = await call(scoped, tools, params, binding=binding, workspace=workspace)
             else:
                 result = await call(store, tools, params, binding=binding)
             text = json.dumps(result, ensure_ascii=False, allow_nan=False)

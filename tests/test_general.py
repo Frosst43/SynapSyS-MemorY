@@ -376,3 +376,72 @@ class General(unittest.TestCase):
             panel.close()
             wait(lambda: not panel._thread.isRunning())
             app.processEvents()
+
+    def web_channel(self):
+        import hmac
+        item, binding = self.enable_auto(0)
+        dest = binding.token_file.parent
+        self.assertTrue(self.run_op("scan")[0]["workspace_handoffs"])
+        config = json.loads((dest / "profile-1.json").read_text())[0]["insert"][0]
+        self.assertTrue(config["name"].endswith("/workspace.mjs"))
+        self.assertIn("--harness-projects", config["config"]["args"])
+        secret = (dest / "workspace.key").read_bytes().strip()
+        self.assertNotIn(secret, self.paths[0].read_bytes())
+
+        def proof(project):
+            mac = hmac.digest(secret, ("workspace-v1:" + project).encode(), "sha256").hex()
+            return ".".join([dest.name, project, mac])
+
+        def invoke(proof, name="memory_resume", **fields):
+            with binding.connect()[0] as scoped:
+                return asyncio.run(call(scoped, catalog([], general=True, automatic=True),
+                                    dict(name=name, arguments=fields), binding=binding, workspace=proof))
+        return item, binding, proof, invoke
+
+    def test_workspace_handoffs_keep_other_project_and_general(self):
+        item, binding, sign, invoke = self.web_channel()
+        a, b = sign("a"*64), sign("b"*64)
+        data = dict(decision="PDF", done="Portada", next_step="Índice")
+        with binding.connect()[0] as client:
+            general = self.invoke(client, "memory_handoff", **data)
+            self.assertEqual(invoke(a)["status"], "empty")
+            self.assertTrue(invoke(a, "memory_autosave", **data)["current"])
+            self.assertEqual(invoke(b)["status"], "empty")
+            second = invoke(b, "memory_handoff", **dict(data, done="Otro"))
+            first = invoke(a, "memory_autosave", **dict(data, done="Nuevo"))
+            self.assertEqual(invoke(b)["id"], second["id"])
+            self.assertEqual(invoke(a)["id"], first["id"])
+            self.assertEqual(self.invoke(client)["id"], general["id"])
+            self.assertEqual(len(client.list_recent()), 1)
+        self.broker.stop()
+        self.start()
+        self.run_op("maintain")
+        self.assertEqual(invoke(a)["id"], first["id"])
+        self.assertEqual(invoke(b)["id"], second["id"])
+        self.run_op("off", item)
+        self.assertEqual(self.paths[0].read_bytes(), self.raw[0])
+        _, _, sign2, again = self.web_channel()
+        self.assertEqual(again(sign2("a"*64))["id"], first["id"])
+        self.assertRaises(PermissionError, again, a)
+
+    def test_workspace_handoffs_fail_closed(self):
+        from synapsys_memory.workspace_handoff import from_host
+        item, binding, sign, invoke = self.web_channel()
+        proof = sign("a"*64)
+        data = dict(decision="PDF", done="Portada", next_step="Índice")
+        with patch.dict(os.environ, {"SYMEM_WORKSPACE_PROOF": ""}):
+            self.assertRaises(ValueError, from_host, binding)
+        self.assertRaises(ValueError, invoke, proof, project="b")
+        self.assertRaises(PermissionError, invoke, proof.replace("a"*64, "b"*64))
+        self.assertRaises(PermissionError, invoke, "unknown")
+        self.assertRaises(ValueError, invoke, proof, "memory_autosave", **dict(data, done="/home/demo/foo"))
+        self.run_op("auto_off", item)
+        self.assertRaises(PermissionError, invoke, proof, "memory_autosave", **data)
+        with binding.connect()[0] as client:
+            self.assertRaises(PermissionError, client._op, "workspace_handoff",
+                              proof=proof, operation="memory_autosave", fields=data)
+        self.assertEqual(invoke(proof)["status"], "empty")
+        self.assertTrue(invoke(proof, "memory_handoff", **data)["current"])
+        with self.handoff_client(1) as other:
+            self.assertRaises(PermissionError, other._op, "workspace_handoff",
+                              proof=proof, operation="memory_resume", fields={})

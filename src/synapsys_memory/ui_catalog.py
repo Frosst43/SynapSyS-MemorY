@@ -4,6 +4,11 @@ Only translate UI strings. Insert untrusted data after translation.
 """
 
 ENGLISH = {
+    "Cada carpeta de Harness web conserva su último relevo.": "Each Harness web folder keeps its latest handoff.",
+    "Relevos por carpeta · Notas generales compartidas": "Handoffs by folder · Shared general notes",
+    "Relevo común. Desactiva y reactiva Memory para separar carpetas.": "Shared handoff. Switch Memory off and back on to separate folders.",
+    "Relevos por carpeta": "Handoffs by folder",
+    "Harness web guardará un resumen al terminar la tarea si lo detecta la IA. Los chats de la misma carpeta comparten el último relevo. Abre cada proyecto en su propia carpeta. Las notas generales siguen compartidas. Evita datos privados.": "Harness web will save a summary when the AI detects a completed task. Chats in the same folder share the latest handoff. Open each project in its own folder. General notes remain shared. Avoid private data.",
     'Panel portátil': 'Portable panel',
     'Memoria compartida': 'Shared memory',
     'Los asistentes autorizados comparten un cuaderno local independiente. Mantén el panel abierto. Al cerrarlo se pausa el acceso hasta que vuelvas a abrirlo.': 'Authorized assistants share a separate local notebook. Keep the panel open. Closing it pauses access until you reopen it.',

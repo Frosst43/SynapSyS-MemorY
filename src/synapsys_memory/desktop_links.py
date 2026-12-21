@@ -91,6 +91,10 @@ def _plan(options, root, entry):
         entry=str(entry), directories=[(p.parent.stat().st_dev, p.parent.stat().st_ino) for p in profiles])
 
 
+def profiles_web(options):
+    return Path(options["profiles"][0]).name == "web"
+
+
 def _issue(owner, dest, entry, options, folders):
     layout, space, projects, ttl = (options[k] for k in ("layout", "space", "projects", "ttl"))
     if len(projects) == 2:
@@ -109,7 +113,16 @@ def _issue(owner, dest, entry, options, folders):
         binding = Binding(owner.data_socket, token, layout, space, project, rights)
         binding.connect()[0].close()
         cfg = dest / "profile-1.json"
-        _save(cfg, json.dumps(fragment(layout, str(entry), binding.arguments())))
+        spec = fragment(layout, str(entry), binding.arguments())
+        if options.get("general") and layout == "harness" and profiles_web(options):
+            plugin = Path(__file__).resolve().parent / "integrations/harness/workspace.mjs"
+            if not plugin.is_file() or any(ch in str(plugin) for ch in "{}$"):
+                raise ProfileError("Falta el adaptador por conversación de Harness.")
+            _save(dest / "workspace.key", secrets.token_hex(32))
+            item = spec[0]["insert"][0]
+            item["name"] = str(plugin)
+            item["config"]["args"].append("--harness-projects")
+        _save(cfg, json.dumps(spec))
         return [dict(session=sid, project=project, config=str(cfg))]
     except Exception:
         owner._rpc("revoke", session=sid)
@@ -117,7 +130,7 @@ def _issue(owner, dest, entry, options, folders):
 
 
 def _purge(dest):
-    for name in ("revoked", "autosave.json", "enabled.json", "session-1.token", "session-2.token", "profile-1.json", "profile-2.json", "link.json"):
+    for name in ("revoked", "workspace.key", "autosave.json", "enabled.json", "session-1.token", "session-2.token", "profile-1.json", "profile-2.json", "link.json"):
         (dest / name).unlink(missing_ok=True)
     dest.rmdir()
 

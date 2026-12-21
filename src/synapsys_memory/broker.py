@@ -46,6 +46,7 @@ FEATURE_UPDATE_PRESERVE_TITLE = "update-preserve-title"
 RIGHTS_BY_ACTION = {
     **{op: frozenset({"read"}) for op in approvals.DATA},
     "remember": frozenset({"write", "create"}),
+    "workspace_handoff": frozenset({"read"}),
     "update": frozenset({"write", "update"}),
     "forget": frozenset({"delete"}),
     "recall": frozenset({"read"}), "recent": frozenset({"read"}), "get": frozenset({"read"}),
@@ -58,6 +59,7 @@ RIGHTS_BY_ACTION = {
 ALLOWED_ARGS = {
     **approvals.DATA,
     "desktop_event": {"tool", "status"},
+    "workspace_handoff": {"proof", "operation", "fields"},
     "profile": set(), "stats": set(), "context": set(),
     "remember": {"body", "title", "kind", "importance", "tags", "ttl_days"},
     "recall": {"query", "limit", "max_chars"}, "recent": {"limit", "kind"},
@@ -786,18 +788,24 @@ class BrokerDaemon:
                     # válidos: motivo fijo, sin el texto del cliente.
                     self._denials.record("cross_query_invalid", action=action, **scope)
                     raise
-            key = (grant["space"], grant["project"], grant["client"])
+            space, project = grant["space"], grant["project"]
+            if action == "workspace_handoff":
+                from .workspace_handoff import authorize
+                space, project = authorize(self.db, session, grant, args)
+            key = (space, project, grant["client"])
             store = self._stores.get(key)
             if store is None:
                 if len(self._stores) >= MAX_STORES:
                     oldest = next(iter(self._stores))
                     self._stores.pop(oldest).close()
-                store = MemoryStore(self.db, space=grant["space"],
-                                    project=grant["project"], actor=grant["client"])
+                store = MemoryStore(self.db, space=space, project=project, actor=grant["client"])
                 self._stores[key] = store
             else:
                 # Touch entry to retain the most recently used connections.
                 self._stores[key] = self._stores.pop(key)
+            if action == "workspace_handoff":
+                from .workspace_handoff import perform
+                return perform(store, args["operation"], args["fields"])
             if action == "remember":
                 saved = store.remember(**args, source="mcp:" + grant["client"])
                 if "read" not in grant["rights"]:
