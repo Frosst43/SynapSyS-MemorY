@@ -124,7 +124,7 @@ def mark_revoked(db, sid):
             return
 
 
-def maintain_service(owner, stopping, interval=60):
+def maintain_service(owner, stopping, interval=60, *, maintenance=None):
     """Run on the CLI service main thread, with no GUI, client discovery or model."""
     import sys
     while not stopping.is_set():
@@ -135,6 +135,8 @@ def maintain_service(owner, stopping, interval=60):
             delay = min(3, interval)
         except (OSError, ValueError, KeyError, RuntimeError, TypeError, AttributeError):
             print("Memory: revisa las conexiones generales en el panel.", file=sys.stderr)
+        if maintenance is not None:
+            maintenance()
         stopping.wait(delay)
 def _revoke(owner, dest, sid):
     # Disarm first. A failed cleanup cannot re-enable a link on the next poll.

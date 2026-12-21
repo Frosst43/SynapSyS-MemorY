@@ -74,6 +74,8 @@ def owner_rpc(db_path, admin_socket, admin_key_file, action, **args):
         expected = _panel_proof(hashlib.sha256(key.encode()).digest(), nonce, pid, db_path)
         if not isinstance(actual, str) or not hmac.compare_digest(expected, actual):
             raise PermissionError("Servicio, ruta de almacenamiento o clave no verificados")
+        if action == "panel_backups":
+            sock.settimeout(180)
         return _exchange(sock, _encoded_request({"admin_key": key, "action": action, "args": args}))
 
 
@@ -175,6 +177,9 @@ class PanelClient:
     def forget(self, space, project, uid, expected_revision):
         return self._online("panel_forget", space=space, project=project, uid=uid,
                             expected_revision=expected_revision)
+
+    def backups(self, command, **args):
+        return self._online("panel_backups", command=command, **args)
 
     def review_next(self):
         return self._online("review_next")

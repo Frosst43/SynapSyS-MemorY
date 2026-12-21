@@ -400,6 +400,9 @@ class AdminPanel(QMainWindow):
         self.quick = QuickAccess(self)
         self.tabs.addTab(self.quick, 'Conexiones')
         self.tabs.addTab(self.connections, 'Por proyecto')
+        from .backup_panel import BackupPanel
+        self.backups = BackupPanel(self)
+        self.tabs.addTab(self.backups, 'Copias')
         self.connections.status(False)
         self.notice = _label('', 'notice')
         self.notice.setWordWrap(True)
@@ -518,6 +521,7 @@ class AdminPanel(QMainWindow):
         self.tabs.setTabEnabled(1, mode == 'online')
         self.connections.status(mode == 'online')
         self.quick.status(mode == 'online')
+        self.backups.status(mode == 'online')
         if mode == 'error':
             self.notice.setText(_text(reason) or 'No se pudo acceder a Memory.')
         self._controls()
@@ -527,6 +531,9 @@ class AdminPanel(QMainWindow):
         if self._closing or self._latest.get(op) != ticket:
             return
         self._latest.pop(op, None)
+        if op == 'backups':
+            self.backups.complete(value, error)
+            return
         if op == 'general_memory':
             self.quick.complete(value, error)
             return
@@ -681,6 +688,8 @@ class AdminPanel(QMainWindow):
             self._send('review', request_id=item.data(ROLE))
 
     def _tab_changed(self, idx):
+        if self.tabs.widget(idx) is self.backups:
+            self.backups.refresh()
         if idx == 2:
             self.quick.refresh()
         if idx == 3:

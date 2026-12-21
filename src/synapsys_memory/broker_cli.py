@@ -197,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                 cross_policy = CrossQueryPolicy.from_file(args.cross_query_policy)
             with BrokerDaemon(args.db, args.socket, args.admin_socket,
                               admin_key=key, client_gid=args.client_gid,
-                              cross_query_policy=cross_policy):
+                              cross_query_policy=cross_policy) as broker:
                 print("Broker local activo (no exponer sockets ni clave a agentes no confiables)", file=sys.stderr)
                 if args.admin_key_file and args.client_gid is None:
                     from .admin_panel_client import PanelClient
@@ -205,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
                     owner = PanelClient(args.db, args.admin_socket, args.admin_key_file,
                                         data_socket=args.socket)
                     try:
-                        maintain_service(owner, stopping)
+                        maintain_service(owner, stopping, maintenance=broker.maintain_backups)
                     finally:
                         owner.close()
                 else:

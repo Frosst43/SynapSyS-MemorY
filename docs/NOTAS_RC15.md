@@ -26,3 +26,19 @@ Al terminar una tarea o despedirte, el cliente puede guardar la decisión, el tr
 Con el servicio de escritorio del propietario actualizado y en ejecución, puedes cerrar la ventana de administración. El servicio verifica cada minuto las conexiones generales autorizadas y renueva las próximas a vencer. Al reiniciarse recupera las conexiones vigentes. Los perfiles de proyecto no se renuevan por este mecanismo. Si el perfil cambia o revocas el acceso, revisa Conexiones. El arranque al iniciar sesión requiere tener habilitado el servicio local. Reinicia el servicio después de actualizarlo cuando no haya operaciones activas.
 
 **English.** Opt in to Autoguardado for each trusted profile. Reopen the client after changing the setting. The assistant can save a shared handoff when you finish a task or say goodbye. Tool use depends on the client and model. Abrupt exits may lose the last turn. The running desktop broker renews general connections with the panel closed.
+
+## Copias y restauración
+
+En **Copias** puedes activar una copia local cada 24 horas. La opción viene apagada. La primera se crea al activar si existe la base. El servicio de escritorio del propietario revisa cada minuto si falta una copia, también al arrancar y con el panel cerrado. Si el equipo está apagado o suspendido, hará una al volver a estar disponible. Pulsa **Actualizar** para revisar el último resultado. Con **Crear copia** puedes guardar otra en cualquier momento si ya tienes una base.
+
+Las copias contienen los registros de todos los espacios y proyectos, incluidos los relevos y las fechas de caducidad. Se guardan en una carpeta privada junto a la base, por defecto `~/.local/state/synapsys-memory/memory.sqlite3.backups`. No incluyen la configuración, las sesiones, los archivos de claves ni el historial de auditoría. Los secretos que escribas dentro de un recuerdo sí se copian. Los archivos no están cifrados. No compartas la carpeta, mantén los agentes sin acceso a ella y protege el disco.
+
+Se conservan por separado las últimas 7 copias diarias, 5 manuales y 3 anteriores a una restauración. Se rotan por cantidad, sin caducidad por días. Desactivar la función conserva las copias existentes. Borrar un recuerdo de Memory no lo borra de las copias. Una copia en el mismo disco no cubre la pérdida del equipo o del disco.
+
+1. Pausa tus chats. Elige la fecha y pulsa **Verificar**. Memory revisa la suma SHA-256, la estructura y la integridad SQLite. La suma sirve para detectar daños accidentales.
+2. Pulsa **Restaurar…** y revisa el recuento. **Cancelar** es la opción predeterminada. Aceptar reemplaza todos los proyectos, también los que hayas creado después. Puede recuperar recuerdos borrados. No se combinan bases.
+3. Antes del cambio se guarda una copia del estado actual. Si falla, la operación se detiene. La escritura usa una transacción, mantiene el registro de auditoría actual, avanza las revisiones y reconstruye la búsqueda. Comprueba el resultado en **Recuerdos**. Si quieres deshacerlo, verifica y restaura la copia **Antes de restaurar** correspondiente.
+
+La restauración requiere el servicio actualizado y una base legible o ausente. Si la base actual está dañada, conserva todos sus archivos y las copias por separado antes de intentar repararla. El panel solo utiliza el formato de copias que genera esta función. Una copia completa de la CLI tiene otro formato.
+
+**English.** In **Copias**, opt into daily local backups or choose **Crear copia**. The desktop service runs the schedule even when the window is closed. Select a snapshot, choose **Verificar**, then **Restaurar…** to review and confirm replacement of all projects. The previous state is saved first. Snapshots are unencrypted and may retain deleted memories. The last 7 daily, 5 manual and 3 pre-restore snapshots are kept separately.

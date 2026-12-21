@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 from .admin_reader import AdminReader
+from .backups import Backups
 from .cross_query import CrossQueryPolicy, CrossQueryQueue
 from .denial_audit import MAX_DENIALS, DenialTrail
 from .policy import ConnectorPolicy
@@ -76,7 +77,7 @@ def _audit_action(action, vocabulary=ALLOWED_ARGS):
 # Vocabulario de acciones del canal de administración, separado del de datos.
 ADMIN_ACTIONS = frozenset({
     *approvals.ADMIN,
-    "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget",
+    "panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups",
     "cross_query_list", "cross_query_show", "cross_query_approve",
     "cross_query_deny", "cross_query_cancel", "capabilities",
     "grant", "switch", "revoke", "sessions", "denials",
@@ -342,6 +343,7 @@ class BrokerDaemon:
         self._admin_hash = hashlib.sha256(admin_key.encode()).digest()
         self._lock = threading.RLock()
         self._denials = DenialTrail()
+        self._backups = Backups(self.db)
         self._sessions: dict[str, dict] = {}
         self._tokens: dict[bytes, str] = {}
         self._reviews = approvals.Reviews(self._sessions, self.db)
@@ -506,7 +508,7 @@ class BrokerDaemon:
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Invalid owner fields")
                 return self._reviews.admin(action, args)
-            if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget"):
+            if action in ("panel_status", "panel_projects", "panel_memories", "panel_get", "panel_forget", "panel_backups"):
                 if set(msg) != {"admin_key", "action", "args"}:
                     raise ValueError("Solicitud de panel no valida")
                 return self._panel(action, args)
@@ -603,12 +605,22 @@ class BrokerDaemon:
         return sorted(row["project"] for row in rows
                       if row["space"] == space and row["project"] != recipient)
 
+    def maintain_backups(self):
+        with self._lock:
+            if not self._stopping:
+                try:
+                    self._backups.tick()
+                except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                    self._backups.failed = True
+
     def _panel(self, action: str, args: dict):
         # Called only by the authenticated admin channel, under the broker lock.
         if action == "panel_status":
             if args:
                 raise ValueError("Estado no admite argumentos")
             return {"version": 1}
+        if action == "panel_backups":
+            return self._backups.run(**args)
         reader = AdminReader(self.db)
         if action == "panel_projects":
             return reader.projects(**args)
