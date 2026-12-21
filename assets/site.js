@@ -67,10 +67,10 @@ const copy=$('[data-copy]'),label=copy.querySelector('span'),initial=label.textC
 let reset;
 copy.addEventListener('click',async()=>{
   try{
-    await navigator.clipboard.writeText($('pre code').textContent+'\n');
+    await navigator.clipboard.writeText($('.codebox pre code').textContent+'\n');
     label.textContent=copy.dataset.done;
   }catch{
-    const range=document.createRange();range.selectNodeContents($('pre code'));
+    const range=document.createRange();range.selectNodeContents($('.codebox pre code'));
     window.getSelection().removeAllRanges();window.getSelection().addRange(range);
     label.textContent=copy.dataset.manual;
   }
@@ -79,3 +79,48 @@ copy.addEventListener('click',async()=>{
 const other=$('[data-language]'), base=other.href;
 function language(){other.href=base+(['#demo','#platforms','#start','#feedback'].includes(location.hash)?location.hash:'')}
 window.addEventListener('hashchange',language);language();
+
+// Draft stays in memory until the visitor explicitly follows the GitHub link.
+const report = $('#report');
+const draft = $('#draft');
+const issue = $('#draft a');
+function invalidateDraft() {
+  draft.hidden = true;
+  issue.removeAttribute('href');
+  $('#draft pre').textContent = '';
+}
+report.addEventListener('input', invalidateDraft);
+report.addEventListener('change', invalidateDraft);
+report.addEventListener('reset', invalidateDraft);
+report.addEventListener('submit', event => {
+  event.preventDefault();
+  invalidateDraft();
+  if (!report.reportValidity()) return;
+  const values = new FormData(report);
+  const title = '[RC15-6] ' + values.get('os') + ' ' + values.get('version') +
+    ' · ' + (spanish ? 'Prueba de compatibilidad' : 'Compatibility test');
+  const lines = [...report.querySelectorAll('fieldset')].map(group => {
+    const heading = group.querySelector('legend').textContent;
+    const items = [...group.querySelectorAll('label')].map(label => {
+      const field = label.querySelector('select,input');
+      if (!field.value) return '';
+      return '- ' + label.querySelector('span').textContent + ': ' + field.value;
+    }).filter(Boolean);
+    return '### ' + heading + '\n' + items.join('\n');
+  });
+  const body = 'SynapSyS-MemorY RC15-6 · f7e8b2d\n\n' + lines.join('\n\n');
+  const url = new URL('https://github.com/Frosst43/SynapSyS-MemorY/issues/new');
+  url.searchParams.set('title', title);
+  url.searchParams.set('body', body);
+  $('#draft pre').textContent = title + '\n\n' + body;
+  issue.href = url.href;
+  draft.hidden = false;
+  $('#draft h3').focus();
+});
+report.hidden = false;
+for (const link of $$('.download')) {
+  link.addEventListener('click', () => {
+    const steps = document.getElementById('setup-' + link.dataset.os);
+    if (steps) steps.open = true;
+  });
+}
