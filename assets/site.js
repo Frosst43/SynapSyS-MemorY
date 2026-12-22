@@ -97,7 +97,7 @@ report.addEventListener('submit', event => {
   invalidateDraft();
   if (!report.reportValidity()) return;
   const values = new FormData(report);
-  const title = '[RC15-6] ' + values.get('os') + ' ' + values.get('version') +
+  const title = '[RC15-7] ' + values.get('os') + ' ' + values.get('version') +
     ' · ' + (spanish ? 'Prueba de compatibilidad' : 'Compatibility test');
   const lines = [...report.querySelectorAll('fieldset')].map(group => {
     const heading = group.querySelector('legend').textContent;
@@ -108,7 +108,7 @@ report.addEventListener('submit', event => {
     }).filter(Boolean);
     return '### ' + heading + '\n' + items.join('\n');
   });
-  const body = 'SynapSyS-MemorY RC15-6 · f7e8b2d\n\n' + lines.join('\n\n');
+  const body = 'SynapSyS-MemorY RC15-7 · 5058118\n\n' + lines.join('\n\n');
   const url = new URL('https://github.com/Frosst43/SynapSyS-MemorY/issues/new');
   url.searchParams.set('title', title);
   url.searchParams.set('body', body);
