@@ -13,11 +13,39 @@ from .approvals import folder_id
 from .discovery import discover, protect
 from .pair import _save
 from .portable import Binding
-from .profile_edit import ProfileError, read, digest
+from .profile_edit import ProfileError, canonical_data_digest, digest, has_insert, read, remove_insert
 from .secureio import canonical_path, read_private, strict_json_loads, _sqlite_directory
 
 GENERAL = ("memory-general", "general")
 RIGHTS = "read,create"
+
+
+def _profile_matches(dest, path, layout, change):
+    """Check that the linked profile still holds our entry, unaltered.
+
+    Harness rewrites its Cordis profile (re-indentation, expanded YAML), so
+    for that layout compare the parsed entry against the stored fragment and
+    the rest of the parsed profile against its pre-link canonical digest.
+    Other layouts keep the byte digest check.
+    """
+    if layout != "harness":
+        return digest(read(path)) == change["after"]
+    try:
+        addition = strict_json_loads(read_private(dest / "profile-1.json", limit=65536, root_allowed=False))
+        raw = read(path)
+        if not has_insert(raw, addition, cordis=True):
+            return False
+        expected = change.get("before_data")
+        if expected is None:
+            return True
+        return canonical_data_digest(remove_insert(raw, addition, cordis=True), cordis=True) == expected
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, ProfileError):
+        return False
+
+
+def _profile_semantically_unchanged(dest, path, change):
+    """Harness-only semantic check used by diagnostics (see _profile_matches)."""
+    return _profile_matches(dest, path, "harness", change)
 
 
 def options(item):
@@ -100,7 +128,7 @@ def autosave_allowed(binding):
         return (dest.parent == db.parent / ("." + db.name + ".general-links")
                 and marker["socket"] == str(binding.socket)
                 and receipt["options"] == options({"layout": binding.client, "folder": str(path.parent)})
-                and digest(read(path)) == change["after"])
+                and _profile_matches(dest, path, binding.client, change))
     except (OSError, ValueError, RuntimeError, TypeError, KeyError):
         return False
 
@@ -155,7 +183,7 @@ def _maintain(owner, record, sessions, instance):
     marker = strict_json_loads(read_private(flag, limit=4096, root_allowed=False))
     layout = r["options"]["layout"]
     if (marker["db"] != str(owner.db_path) or marker["socket"] != str(owner.data_socket)
-            or digest(read(path)) != r["changes"][0]["after"]):
+            or not _profile_matches(dest, path, layout, r["changes"][0])):
         _revoke(owner, dest, sid)
         return False
     now = time.time()

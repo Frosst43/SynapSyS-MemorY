@@ -216,3 +216,115 @@ def insert(raw, layout, addition, *, comments=False):
     if _parse(new, is_json, cordis=harness, comments=comments)[1] != expected:
         raise ProfileError("No se pudo conservar el perfil. No se aplicará el cambio.")
     return new.encode()
+
+
+def canonical_data_digest(raw, *, cordis=False):
+    """Digest of the parsed profile, insensitive to whitespace and key order.
+
+    Used to detect real edits to other settings while tolerating hosts that
+    rewrite the profile text. ``!!js`` scalars parse as tuples and are
+    canonicalised like lists.
+    """
+    if raw is None:
+        raise ProfileError("No se pudo leer el perfil.")
+    try:
+        _, data = _parse(raw.decode("utf-8"), False, cordis=cordis)
+    except UnicodeDecodeError:
+        raise ProfileError("No se pudo leer el perfil.") from None
+
+    def canon(value):
+        if isinstance(value, dict):
+            return {key: canon(value[key]) for key in sorted(value)}
+        if isinstance(value, (list, tuple)):
+            return [canon(item) for item in value]
+        return value
+
+    return hashlib.sha256(json.dumps(canon(data), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def is_only_insert(raw, addition, *, cordis=False):
+    """True when the parsed profile consists solely of ``addition``."""
+    if raw is None or not isinstance(addition, list) or not addition:
+        return False
+    try:
+        _, data = _parse(raw.decode("utf-8"), False, cordis=cordis)
+    except (ProfileError, UnicodeDecodeError):
+        return False
+    return data == addition
+
+
+def _synapsys_entries(data):
+    """Indexes of top-level Cordis entries that carry a Memory connection."""
+    return [i for i, entry in enumerate(data) if _occupied(entry)]
+
+
+def has_insert(raw, addition, *, cordis=False):
+    """True only if exactly one Memory entry is present and equals ``addition[0]``.
+
+    Unlike a byte digest, this tolerates a host that rewrites the profile
+    (re-indentation, expanded YAML) as long as the parsed entry is intact.
+    Any parse failure, missing, duplicated or altered entry returns False.
+    """
+    if raw is None or not isinstance(addition, list) or not addition:
+        return False
+    try:
+        _, data = _parse(raw.decode("utf-8"), False, cordis=cordis)
+    except (ProfileError, UnicodeDecodeError):
+        return False
+    if not isinstance(data, list):
+        return False
+    found = _synapsys_entries(data)
+    return len(found) == 1 and data[found[0]] == addition[0]
+
+
+def remove_insert(raw, addition, *, cordis=False):
+    """Remove the single Memory entry, preserving every other setting parsed.
+
+    Block-style profiles are spliced by line; flow-style (JSON) profiles are
+    re-serialised without the entry. Either way the result is verified by
+    re-parsing: the remaining data must equal the original data without the
+    entry and carry no Memory entry.
+    """
+    if raw is None or not isinstance(addition, list) or not addition:
+        raise ProfileError("No se pudo quitar la entrada de Memory.")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ProfileError("No se pudo quitar la entrada de Memory.") from None
+    node, data = _parse(text, False, cordis=cordis)
+    if not isinstance(data, list) or node is None:
+        raise ProfileError("No se pudo quitar la entrada de Memory con seguridad.")
+    found = _synapsys_entries(data)
+    if node.flow_style:
+        # A profile created from scratch is written as a JSON array. The
+        # semantic content is what matters; re-serialise without the entry.
+        if len(found) != 1 or data[found[0]] != addition[0]:
+            raise ProfileError("La entrada de Memory no coincide. Se conserva el perfil.")
+        expected = data[:found[0]] + data[found[0] + 1:]
+        new = (json.dumps(expected, indent=2) + "\n").encode()
+        try:
+            _, parsed = _parse(new.decode("utf-8"), False, cordis=cordis)
+        except ProfileError:
+            raise ProfileError("No se pudo quitar la entrada de Memory con seguridad.") from None
+        if parsed != expected or _occupied(parsed):
+            raise ProfileError("No se pudo quitar la entrada de Memory con seguridad.")
+        return new
+    if len(found) != 1 or data[found[0]] != addition[0]:
+        raise ProfileError("La entrada de Memory no coincide. Se conserva el perfil.")
+    index = found[0]
+    start = text.rfind("\n", 0, node.value[index].start_mark.index) + 1
+    if index + 1 < len(node.value):
+        end = text.rfind("\n", 0, node.value[index + 1].start_mark.index) + 1
+    else:
+        end = len(text)
+    expected = data[:index] + data[index + 1:]
+    candidates = [start - 1 if start > 0 and text[start - 1] == "\n" else start, start]
+    for candidate in candidates:
+        new = text[:candidate] + text[end:]
+        try:
+            _, parsed = _parse(new, False, cordis=cordis)
+        except ProfileError:
+            continue
+        if parsed == expected and not _occupied(parsed):
+            return new.encode()
+    raise ProfileError("No se pudo quitar la entrada de Memory con seguridad.")

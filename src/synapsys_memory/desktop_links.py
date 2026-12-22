@@ -12,8 +12,8 @@ import time
 from .approvals import folder_id
 from .pair import pair, _save
 from .portable import Binding, fragment
-from .profile_edit import FILES, ProfileError, digest, read, write, insert
-from .secureio import canonical_path, strict_json_loads, _sqlite_directory
+from .profile_edit import FILES, ProfileError, _occupied, _parse, canonical_data_digest, digest, has_insert, is_only_insert, read, remove_insert, write, insert
+from .secureio import canonical_path, read_private, strict_json_loads, _sqlite_directory
 from .store import _scope
 
 
@@ -135,18 +135,52 @@ def _purge(dest):
     dest.rmdir()
 
 
-def _delta(path, raw, new):
+def _delta(path, raw, new, *, layout=None):
     # Store only our insertion, never a copy of the user's other settings.
     old = raw or b""
     pos = len(os.path.commonprefix([old, new]))
     size = len(new) - len(old)
     if size <= 0 or new[:pos] + new[pos + size:] != old:
         raise ProfileError("No se pudo preparar una operación reversible.")
-    return dict(path=str(path), before=digest(raw), after=digest(new), pos=pos,
-                added=new[pos:pos + size].decode("utf-8"))
+    record = dict(path=str(path), before=digest(raw), after=digest(new), pos=pos,
+                  added=new[pos:pos + size].decode("utf-8"))
+    if layout == "harness" and raw and raw.strip():
+        # Canonical digest of the pre-link profile, so later checks can tell
+        # a host reformat apart from edits to other settings.
+        try:
+            record["before_data"] = canonical_data_digest(raw, cordis=True)
+        except ProfileError:
+            pass
+    return record
 
 
 def _undo(dest, receipt):
+    if receipt["options"]["layout"] == "harness":
+        # The host may have rewritten the profile since linking; remove the
+        # entry semantically instead of requiring the exact inserted bytes.
+        # Each change has its own stored fragment (profile-N.json).
+        additions = {}
+        for original_index, item in reversed(list(enumerate(receipt["changes"]))):
+            addition = additions.setdefault(original_index, strict_json_loads(
+                read_private(dest / f"profile-{original_index + 1}.json", limit=65536, root_allowed=False)))
+            path = Path(item["path"])
+            raw = read(path)
+            if raw is None:
+                continue
+            if has_insert(raw, addition, cordis=True):
+                if is_only_insert(raw, addition, cordis=True):
+                    write(path, raw, None)
+                else:
+                    write(path, raw, remove_insert(raw, addition, cordis=True))
+                continue
+            try:
+                _, data = _parse(raw.decode("utf-8"), False, cordis=True)
+            except (ProfileError, UnicodeDecodeError):
+                raise ProfileError("Acceso retirado. El perfil cambió después de vincularlo. Se ha conservado.") from None
+            if isinstance(data, list) and any(_occupied(entry) for entry in data):
+                raise ProfileError("Acceso retirado. El perfil cambió después de vincularlo. Se ha conservado.")
+        _purge(dest)
+        return
     for item in reversed(receipt["changes"]):
         path = Path(item["path"])
         raw = read(path)
@@ -179,7 +213,7 @@ def _apply(owner, options, checked, root, entry):
                  for raw, r, path in zip(before, records, profiles)]
         receipt = dict(options=options, expires=start + options["ttl"],
                        sessions=[r["session"] for r in records],
-                       changes=[_delta(*row) for row in zip(profiles, before, after)])
+                       changes=[_delta(*row, layout=options["layout"]) for row in zip(profiles, before, after)])
         if _plan(options, root, entry)[-1] != preview:
             raise ProfileError("Las carpetas o perfiles han cambiado. Revisa la conexión.")
         _save(dest / "link.json", json.dumps(receipt))

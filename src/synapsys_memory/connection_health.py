@@ -8,7 +8,7 @@ from . import desktop_links as links, general
 from .approvals import folder_id
 from .discovery import discover
 from .portable import Binding, fragment
-from .profile_edit import FILES, ProfileError, digest, insert, read, write
+from .profile_edit import FILES, ProfileError, digest, has_insert, insert, is_only_insert, read, remove_insert, write
 from .secureio import canonical_path, read_private, strict_json_loads
 from .session_secret import read_token_file
 
@@ -51,6 +51,18 @@ def _clean_bytes(owner, dest, change, layout, raw):
     """Prove that removing exactly our insertion preserves all other bytes."""
     if digest(raw) == change["before"]:
         return raw
+    if layout == "harness":
+        # The host may have rewritten the profile; remove the entry
+        # semantically and verify by re-parsing instead of byte splicing.
+        try:
+            addition = strict_json_loads(read_private(dest / "profile-1.json", limit=65536, root_allowed=False))
+        except INVALID:
+            raise ProfileError("La entrada cambió. Se conserva el perfil.") from None
+        if not has_insert(raw, addition, cordis=True):
+            raise ProfileError("La entrada cambió. Se conserva el perfil.")
+        if is_only_insert(raw, addition, cordis=True):
+            return None
+        return remove_insert(raw, addition, cordis=True)
     added = change["added"].encode()
     if not raw or not added or raw.count(added) != 1:
         raise ProfileError("La entrada cambió. Se conserva el perfil.")
@@ -118,7 +130,14 @@ def _inspect(owner, dest, receipt, part, index, shared, sessions):
         except INVALID:
             pass
         return result
-    if links.layout_is_ambiguous(layout, path) or digest(read(path)) != change["after"]:
+    if links.layout_is_ambiguous(layout, path):
+        return dict(state="changed", last=None)
+    if layout == "harness":
+        # Reformatting by the host is not a change; an altered entry or
+        # edited other settings is. Compare parsed data with the pre-link state.
+        if not general._profile_semantically_unchanged(dest, path, change):
+            return dict(state="changed", last=None)
+    elif digest(read(path)) != change["after"]:
         return dict(state="changed", last=None)
     expires = receipt["expires"]
     if shared:
